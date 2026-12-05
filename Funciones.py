@@ -1,4 +1,6 @@
-
+import numpy as np
+import pandas as pd
+from scipy import stats
 '''
 Definicion de funciones para el codigo principal
 '''
@@ -73,4 +75,113 @@ def Parametros_ini():
     # 9. VALIDACIÓN EN RÉGIMEN ESTACIONARIO
     T_estacionario = 10000  # Duración total en minutos
     T_calentamiento = 2000  # Periodo inicial que se descarta
+    return locals()
+
+def generar_llegadas(lam, T, rng):
+    """Instantes de llegada (Poisson) hasta el tiempo T."""
+    llegadas = []
+    t = 0
+    while True:
+        t += rng.exponential(1 / lam)
+        if t > T:
+            break
+        llegadas.append(t)
+    return llegadas
+
+def tiempo_todos_ocupados(intervalos, N, T):
+    """Tiempo (dentro de [0,T]) con los N servidores ocupados.
+    intervalos = lista de (inicio, fin) de cada servicio."""
+    eventos = []
+    for ini, fin in intervalos:
+        eventos.append((ini, 1))
+        eventos.append((min(fin, T), -1))
+    eventos.sort()
+    ocupados = 0
+    t_ant = 0
+    total = 0
+    for t, cambio in eventos:
+        if ocupados >= N:
+            total += t - t_ant
+        ocupados += cambio
+        t_ant = t
+    return total
+
+def correr(simulador, P):
+    resultados = []
+    for i in range(P["corridas"]):
+        rng = np.random.default_rng(P["semilla"] + i)
+        resultados.append(simulador(P["lambda_llegada"], P["mu"], P["N"], P["T"], rng))
+    df = pd.DataFrame(resultados)
+
+    n = len(df)
+    media = df.mean()
+    error = df.std(ddof=1) / np.sqrt(n)
+    t_crit = stats.t.ppf((1 + P["confianza"]) / 2, n - 1)
+
+    return pd.DataFrame({"Media sim": media,
+                         "IC inf": media - t_crit * error,
+                         "IC sup": media + t_crit * error})
+
+def comparar(teoria, sim):
+    tabla = sim.copy()
+    tabla.insert(0, "Teoría", teoria["Valor teórico"])
+    tabla["Teoría en IC"] = (tabla["Teoría"] >= tabla["IC inf"]) & (tabla["Teoría"] <= tabla["IC sup"])
+    return tabla
+
+def preparar(lam, mu, T, rng, a=None, s=None):
+    """Devuelve instantes de llegada y tiempos de servicio.
+    Si se dan a y s (traza fija), se usan esos; si no, se generan al azar."""
+    if a is not None:
+        llegadas = list(np.cumsum(a))
+        servicios = list(s)
+    else:
+        llegadas = generar_llegadas(lam, T, rng)
+        servicios = [rng.exponential(1 / mu) for _ in llegadas]
+    return llegadas, servicios
+
+def tabla_eventos(registro):
+    """Arma (instante, evento, estado) a partir del registro. La salida va antes que la llegada."""
+    reg = {r["usuario"]: r for r in registro}
+    eventos = []
+    for r in registro:
+        eventos.append((r["llegada"], 1, r["usuario"]))
+        if r["inicio"] is not None:
+            eventos.append((r["fin"], 0, r["usuario"]))
+    eventos.sort()               # a igual instante, tipo 0 (salida) va primero
+
+    llegaron, salieron, filas = set(), set(), []
+    for t, tipo, u in eventos:
+        if tipo == 1:
+            llegaron.add(u)
+            if reg[u]["inicio"] is None:
+                nombre = f"Llega U{u} (rechazado)"
+            elif reg[u]["inicio"] > t:
+                nombre = f"Llega U{u} (a la cola)"
+            else:
+                nombre = f"Llega U{u}"
+        else:
+            salieron.add(u)
+            nombre = f"Sale U{u}"
+        en_sistema = llegaron - salieron
+        servicio = sum(1 for k in en_sistema if reg[k]["inicio"] is not None and reg[k]["inicio"] <= t)
+        cola = sum(1 for k in en_sistema if reg[k]["inicio"] is not None and reg[k]["inicio"] > t)
+        filas.append({"t": t, "Evento": nombre, "En servicio": servicio, "En cola": cola})
+    return pd.DataFrame(filas)
+
+def verificar(resultado, esperado):
+    for nombre, valor in esperado.items():
+        ok = abs(resultado[nombre] - valor) < 1e-9
+        print(f"{nombre:38s} simulador = {resultado[nombre]:8.4f} | a mano = {valor:8.4f} | {'OK' if ok else 'DIFERENTE'}")
+
+
+
+
+
+
+
+
+
+
+
+
 

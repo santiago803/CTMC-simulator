@@ -1,4 +1,9 @@
 import Funciones
+import heapq
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats
 
 '''
 1. Simulador, modelo CTMC y modelos de Erlang
@@ -82,22 +87,172 @@ def teoria_1_1(lam, mu, N, T):
               f"la cola crece ≈ (λ-Nμ)·T = {(lam - N*mu)*T:.0f} usuarios.")
     return out
 
-'''
-uso con los parámetros 
-teo = teoria_1_1(LAM, MU, N, T_DEF)
-print(f"A = λ/μ = {LAM/MU:.3f} Erl | ρ = A/N = {LAM/(MU*N):.3f} | T = {T_DEF:g} min\n")
-print("=== TEORÍA: sistema SIN cola (Erlang-B) ===");  display(teo["B"].style.format("{:.5g}"))
+P = Funciones.Parametros_ini()
+teo = teoria_1_1(P["lambda_llegada"], P["mu"], P["N"], P["T"])
+
+print(f"A = λ/μ = {P['A']:.3f} Erl | ρ = A/N = {P['rho']:.3f} | T = {P['T']:g} min\n")
+
+print("=== TEORÍA: sistema SIN cola (Erlang-B) ===")
+print(teo["B"].to_string(float_format=lambda x: f"{x:.5g}"))
+
 if teo["C"] is not None:
-    print("=== TEORÍA: sistema CON cola (Erlang-C) ==="); display(teo["C"].style.format("{:.5g}"))
-'''
+    print("\n=== TEORÍA: sistema CON cola (Erlang-C) ===")
+    print(teo["C"].to_string(float_format=lambda x: f"{x:.5g}"))
+
 
 #1. Simule de forma general el sistema de la figura durante un tiempo de operación T configurable (por defecto, una hora).
 #a. Sin cola (sistema con bloqueo, Erlang-B)
 
+def simular_sin_cola(lam, mu, N, T, rng, a=None, s=None, registro=None):
+    llegadas, servicios = Funciones.preparar(lam, mu, T, rng, a, s)
+    libre_en = [0.0] * N
+    intervalos = []
+    cursadas = 0
+    rechazadas = 0
+    trafico_ofrecido = sum(servicios)
+
+    for u in range(len(llegadas)):
+        t = llegadas[u]
+        sv = servicios[u]
+        k = None
+        for i in range(N):
+            if libre_en[i] <= t:      # si coincide con una salida, primero sale
+                k = i
+                break
+        if k is None:
+            rechazadas += 1
+            if registro is not None:
+                registro.append({"usuario": u + 1, "llegada": t, "inicio": None, "fin": None})
+        else:
+            libre_en[k] = t + sv
+            intervalos.append((t, t + sv))
+            cursadas += 1
+            if registro is not None:
+                registro.append({"usuario": u + 1, "llegada": t, "inicio": t, "fin": t + sv})
+
+    generadas = len(llegadas)
+    duracion = sum(min(fin, T) - ini for ini, fin in intervalos)
+    bloqueado = Funciones.tiempo_todos_ocupados(intervalos, N, T)
+    trafico_ofrecido = trafico_ofrecido / T
+    trafico_cursado = duracion / T
+
+    return {
+        "Conexiones generadas": generadas,
+        "Conexiones cursadas": cursadas,
+        "Conexiones rechazadas": rechazadas,
+        "Tráfico ofrecido [Erl]": trafico_ofrecido,
+        "Tráfico cursado [Erl]": trafico_cursado,
+        "Tráfico rechazado [Erl]": trafico_ofrecido - trafico_cursado,
+        "Tiempo bloqueado [min]": bloqueado,
+        "Duración total conexiones [min]": duracion,
+        "Congestión de tiempo": bloqueado / T,
+        "Congestión de llamada": rechazadas / generadas,
+        "Congestión de tráfico": (trafico_ofrecido - trafico_cursado) / trafico_ofrecido,
+        "GoS": rechazadas / generadas,
+    }
 
 #b. Con cola (sistema de espera, Erlang-C)
 
+def simular_con_cola(lam, mu, N, T, rng, a=None, s=None, registro=None):
+    llegadas, servicios = Funciones.preparar(lam, mu, T, rng, a, s)
+    libre_en = [0.0] * N
+    intervalos = []
+    esperas = []
+    cursadas = 0
+    en_cola_final = 0
+    area_cola = 0.0
+    trafico_ofrecido = sum(servicios)
+
+    for u in range(len(llegadas)):
+        t = llegadas[u]
+        sv = servicios[u]
+        k = libre_en.index(min(libre_en))
+        inicio = max(t, libre_en[k])
+        libre_en[k] = inicio + sv
+        esperas.append(inicio - t)
+        if registro is not None:
+            registro.append({"usuario": u + 1, "llegada": t, "inicio": inicio, "fin": inicio + sv})
+
+        area_cola += min(inicio, T) - t
+        if inicio <= T:
+            cursadas += 1
+            intervalos.append((inicio, inicio + sv))
+        else:
+            en_cola_final += 1
+
+    generadas = len(llegadas)
+    esperas = np.array(esperas)
+    quienes_esperan = esperas[esperas > 1e-12]
+    duracion = sum(min(fin, T) - ini for ini, fin in intervalos)
+
+    if len(quienes_esperan) > 0:
+        media_espera_pos = quienes_esperan.mean()
+        espera_min = quienes_esperan.min()
+        espera_max = quienes_esperan.max()
+    else:
+        media_espera_pos = espera_min = espera_max = np.nan
+
+    return {
+        "Conexiones generadas": generadas,
+        "Conexiones cursadas": cursadas,
+        "Conexiones en espera": len(quienes_esperan),
+        "Tráfico ofrecido [Erl]": trafico_ofrecido / T,
+        "Tráfico cursado [Erl]": duracion / T,
+        "Cola al finalizar (esperada)": en_cola_final,
+        "Longitud media de la cola Lq": area_cola / T,
+        "Espera media Wq [min] (todos)": esperas.mean(),
+        "Espera media | espera>0 [min]": media_espera_pos,
+        "Espera mínima [min] (aprox.)": espera_min,
+        "Espera máxima [min] (aprox.)": espera_max,
+        "Tiempo todos ocupados [min]": Funciones.tiempo_todos_ocupados(intervalos, N, T),
+        "Duración total atenciones [min]": duracion,
+        "P(espera)": len(quienes_esperan) / generadas,
+    }
+
+sim_B = Funciones.correr(simular_sin_cola, P)
+print("=== SIN COLA (Erlang-B) ===")
+print(Funciones.comparar(teo["B"], sim_B).to_string(float_format=lambda x: f"{x:.4g}"))
+
+sim_C = Funciones.correr(simular_con_cola, P)
+print("\n=== CON COLA (Erlang-C) ===")
+print(Funciones.comparar(teo["C"], sim_C).to_string(float_format=lambda x: f"{x:.4g}"))
+
 #2. Prueba con traza fija.
+
+P = Funciones.Parametros_ini()
+a, s, N, T = P["a"], P["s"], P["N_traza"], P["T"]
+
+# ---- Sin cola ----
+reg_B = []
+res_B = simular_sin_cola(None, None, N, T, None, a=a, s=s, registro=reg_B)
+print("=== TRAZA: SIN COLA ===")
+print(Funciones.tabla_eventos(reg_B).to_string(index=False))
+Funciones.verificar(res_B, {
+    "Conexiones generadas": 10,
+    "Conexiones cursadas": 8,
+    "Conexiones rechazadas": 2,
+    "Tiempo bloqueado [min]": 13,
+    "Duración total conexiones [min]": 41,
+})
+
+# ---- Con cola ----
+reg_C = []
+res_C = simular_con_cola(None, None, N, T, None, a=a, s=s, registro=reg_C)
+print("\n=== TRAZA: CON COLA ===")
+print(Funciones.tabla_eventos(reg_C).to_string(index=False))
+Funciones.verificar(res_C, {
+    "Conexiones generadas": 10,
+    "Conexiones cursadas": 10,
+    "Conexiones en espera": 5,
+    "Cola al finalizar (esperada)": 0,
+    "Espera media Wq [min] (todos)": 0.8,
+    "Espera media | espera>0 [min]": 1.6,
+    "Espera mínima [min] (aprox.)": 1,
+    "Espera máxima [min] (aprox.)": 2,
+    "Tiempo todos ocupados [min]": 21,
+    "Duración total atenciones [min]": 50,
+    "Longitud media de la cola Lq": 8 / 60,
+})
 
 #3. Modelo CTMC.
 
