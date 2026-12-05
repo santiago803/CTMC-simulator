@@ -1,12 +1,5 @@
 import Funciones
-import heapq
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-from scipy import stats
 
-plt.rcParams.update({"font.size": 14, "axes.titlesize": 16, "axes.labelsize": 14,
-                     "legend.fontsize": 12, "figure.figsize": (11, 5), "axes.grid": True})
 '''
 1. Simulador, modelo CTMC y modelos de Erlang
 '''
