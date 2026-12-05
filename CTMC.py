@@ -6,3 +6,4 @@
 2. Sistema con órbita
 '''
 prueba = 0
+lambda = 1
