@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 from scipy import stats
+import matplotlib.pyplot as plt
 '''
 Definicion de funciones para el codigo principal
 '''
@@ -173,8 +174,124 @@ def verificar(resultado, esperado):
         ok = abs(resultado[nombre] - valor) < 1e-9
         print(f"{nombre:38s} simulador = {resultado[nombre]:8.4f} | a mano = {valor:8.4f} | {'OK' if ok else 'DIFERENTE'}")
 
+def matriz_Q(lam, mu, N, ultimo_estado):
+    """Matriz generadora de la cadena con estados 0..ultimo_estado."""
+    n = ultimo_estado + 1
+    Q = np.zeros((n, n))
+    for k in range(n):
+        if k < ultimo_estado:
+            Q[k, k + 1] = lam              # llegada
+        if k > 0:
+            Q[k, k - 1] = min(k, N) * mu   # salida
+        Q[k, k] = -Q[k].sum()              # cada fila suma 0
+    return Q
 
+def resolver_pi(Q):
+    """Resuelve pi Q = 0 con suma(pi) = 1."""
+    n = Q.shape[0]
+    A = Q.T.copy()
+    A[-1, :] = 1.0          # la última ecuación se cambia por suma(pi) = 1
+    b = np.zeros(n)
+    b[-1] = 1.0
+    return np.linalg.solve(A, b)
 
+def fraccion_tiempo_estados(registro, t_ini, t_fin, n_max):
+    """Fracción del tiempo en [t_ini, t_fin] con i usuarios en el sistema."""
+    eventos = []
+    for r in registro:
+        if r["inicio"] is None:          # rechazado: nunca entra
+            continue
+        eventos.append((r["llegada"], +1))
+        eventos.append((r["fin"], -1))
+    eventos.sort()
+    tiempo = np.zeros(n_max + 1)
+    n = 0
+    t_ant = 0.0
+    for t, cambio in eventos:
+        a = max(t_ant, t_ini)
+        b = min(t, t_fin)
+        if b > a:
+            tiempo[min(n, n_max)] += b - a
+        n += cambio
+        t_ant = t
+    a = max(t_ant, t_ini)
+    if t_fin > a:
+        tiempo[min(n, n_max)] += t_fin - a
+    return tiempo / (t_fin - t_ini)
+
+def simular_estados(simulador, P, n_max):
+    """Promedio (y medio ancho del IC) de la fracción de tiempo por estado."""
+    fracs = []
+    for i in range(P["corridas"]):
+        rng = np.random.default_rng(P["semilla"] + i)
+        reg = []
+        simulador(P["lambda_llegada"], P["mu"], P["N"], P["T_estacionario"], rng, registro=reg)
+        fracs.append(fraccion_tiempo_estados(reg, P["T_calentamiento"], P["T_estacionario"], n_max))
+    fracs = np.array(fracs)
+    t_crit = stats.t.ppf((1 + P["confianza"]) / 2, len(fracs) - 1)
+    medio_ancho = t_crit * fracs.std(axis=0, ddof=1) / np.sqrt(len(fracs))
+    return fracs.mean(axis=0), medio_ancho
+
+def grafica_estados(pi_B, mB, pi_C, mC, n_mostrar=12):
+    fig, ejes = plt.subplots(1, 2, figsize=(14, 5))
+    ancho = 0.4
+    x = np.arange(len(pi_B))
+    ejes[0].bar(x - ancho / 2, pi_B, ancho, label="CTMC")
+    ejes[0].bar(x + ancho / 2, mB, ancho, label="Simulación")
+    ejes[0].set_xticks(x)
+    ejes[0].set_title("Sin cola (Erlang-B)")
+    x = np.arange(n_mostrar + 1)
+    ejes[1].bar(x - ancho / 2, pi_C[:n_mostrar + 1], ancho, label="CTMC")
+    ejes[1].bar(x + ancho / 2, mC[:n_mostrar + 1], ancho, label="Simulación")
+    ejes[1].set_yscale("log")
+    ejes[1].set_title(f"Con cola (Erlang-C), K = {len(pi_C) - 1}")
+    for ax in ejes:
+        ax.set_xlabel("Estado i (usuarios en el sistema)")
+        ax.set_ylabel("Probabilidad / fracción del tiempo")
+        ax.legend()
+    plt.tight_layout()
+    plt.savefig("estados_ctmc.png", dpi=110)
+    plt.show()
+
+def metricas_sin_cola(reg, N, t_ini, t_fin):
+    ventana = [r for r in reg if r["llegada"] >= t_ini]      # llegadas tras el calentamiento
+    rechazadas = sum(1 for r in ventana if r["inicio"] is None)
+    fr = fraccion_tiempo_estados(reg, t_ini, t_fin, N)
+    return {"Cong. de llamada": rechazadas / len(ventana),
+            "Cong. de tiempo": fr[N]}
+
+def metricas_con_cola(reg, N, t_ini, t_fin):
+    ventana = [r for r in reg if r["llegada"] >= t_ini]
+    esperas = np.array([r["inicio"] - r["llegada"] for r in ventana])
+    area = 0.0                                               # tiempo total en cola dentro de la ventana
+    for r in reg:
+        a = max(r["llegada"], t_ini)
+        b = min(r["inicio"], t_fin)
+        if b > a:
+            area += b - a
+    return {"P(espera)": (esperas > 1e-12).mean(),
+            "Wq [min]": esperas.mean(),
+            "Lq": area / (t_fin - t_ini)}
+
+def intervalo(valores, confianza):
+    valores = np.array(valores)
+    m = len(valores)
+    media = valores.mean()
+    medio_ancho = stats.t.ppf((1 + confianza) / 2, m - 1) * valores.std(ddof=1) / np.sqrt(m)
+    return media, medio_ancho
+
+def grafica_ancho(ms, anchos_B, anchos_C):
+    plt.figure(figsize=(9, 5))
+    for nombre, hw in [("Cong. de llamada", anchos_B), ("$W_q$", anchos_C)]:
+        hw = np.array(hw)
+        plt.loglog(ms, hw / hw[0], "o-", label=nombre)       # normalizado respecto a m = 5
+    plt.loglog(ms, np.sqrt(ms[0] / np.array(ms)), "k--", label=r"$\sqrt{5/m}$")
+    plt.xlabel("Número de corridas m")
+    plt.ylabel("Medio ancho del IC / medio ancho con m = 5")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig("ancho_ic.png", dpi=110)
+    plt.show()
 
 
 

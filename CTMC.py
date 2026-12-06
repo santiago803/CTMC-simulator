@@ -219,7 +219,7 @@ print(Funciones.comparar(teo["C"], sim_C).to_string(float_format=lambda x: f"{x:
 
 #2. Prueba con traza fija.
 
-P = Funciones.Parametros_ini()
+
 a, s, N, T = P["a"], P["s"], P["N_traza"], P["T"]
 
 # ---- Sin cola ----
@@ -256,8 +256,114 @@ Funciones.verificar(res_C, {
 
 #3. Modelo CTMC.
 
+lam, mu, N, A, K = P["lambda_llegada"], P["mu"], P["N"], P["A"], P["K"]
+
+# ---- Sin cola ----
+Q_B = Funciones.matriz_Q(lam, mu, N, N)
+pi_B = Funciones.resolver_pi(Q_B)
+print("Q (sin cola):\n", Q_B)
+print("pi:", pi_B, "| suma =", pi_B.sum(), "| residuo =", np.abs(pi_B @ Q_B).max())
+print("Bloqueo CTMC:", pi_B[N], "| Erlang-B:", erlang_b(A, N))
+
+# ---- Con cola ----
+Q_C = Funciones.matriz_Q(lam, mu, N, K)
+pi_C = Funciones.resolver_pi(Q_C)
+P_espera = pi_C[N:].sum()
+Lq = sum((i - N) * pi_C[i] for i in range(N + 1, K + 1))
+print("\nP(espera) CTMC:", P_espera, "| Erlang-C:", erlang_c(A, N))
+print("Lq CTMC:", Lq, "| fórmula:", erlang_c(A, N) * A / (N - A))
+
+# ---- Justificación de K ----
+filas = []
+for k in [3, 5, 10, 15, 20, 30, 50]:
+    p = Funciones.resolver_pi(Funciones.matriz_Q(lam, mu, N, k))
+    filas.append([k, abs(p[k]), p[N:].sum(), sum((i - N) * p[i] for i in range(N + 1, k + 1))])
+print("\n", pd.DataFrame(filas, columns=["K", "pi_K", "P(espera)", "Lq"]).to_string(index=False))
+
+K_min = N + 1
+while abs(Funciones.resolver_pi(Funciones.matriz_Q(lam, mu, N, K_min))[K_min]) >= P["tolerancia"]:
+    K_min += 1
+print("K mínimo con pi_K <", P["tolerancia"], ":", K_min)
+
+# ---- Comparación con la simulación ----
+mB, hB = Funciones.simular_estados(simular_sin_cola, P, N)
+mC, hC = Funciones.simular_estados(simular_con_cola, P, K)
+print("\nBloqueo sim:", mB[N], "| P(espera) sim:", mC[N:].sum(),
+      "| Lq sim:", sum((i - N) * mC[i] for i in range(N + 1, K + 1)))
+Funciones.grafica_estados(pi_B, mB, pi_C, mC)
+
+
 #4. Validación.
 
+def correr_combinacion(N, rho, P, corridas):
+    mu = P["mu"]
+    lam = rho * N * mu
+    res_B, res_C = [], []
+    for i in range(corridas):
+        rng = np.random.default_rng(P["semilla"] + i)
+        reg = []
+        simular_sin_cola(lam, mu, N, P["T_estacionario"], rng, registro=reg)
+        res_B.append(Funciones.metricas_sin_cola(reg, N, P["T_calentamiento"], P["T_estacionario"]))
+
+        rng = np.random.default_rng(P["semilla"] + i)
+        reg = []
+        simular_con_cola(lam, mu, N, P["T_estacionario"], rng, registro=reg)
+        res_C.append(Funciones.metricas_con_cola(reg, N, P["T_calentamiento"], P["T_estacionario"]))
+    return pd.DataFrame(res_B), pd.DataFrame(res_C)
+
+def teoria_validacion(N, rho, mu):
+    lam = rho * N * mu
+    A = lam / mu
+    B = erlang_b(A, N)
+    C = erlang_c(A, N)
+    return {"Cong. de llamada": B, "Cong. de tiempo": B,
+            "P(espera)": C, "Wq [min]": C / (N * mu - lam), "Lq": C * A / (N - A)}
+
+# 1) Contraste con tablas clásicas de Erlang-B (GoS 1 %)
+for N, A in [(2, 0.153), (5, 1.36), (10, 4.46)]:
+    print(f"N={N}, A={A}: B = {erlang_b(A, N):.4f}")
+
+# 2) Cinco combinaciones (N, rho), usando rho_validacion de Parametros_ini
+N_validacion = [1, 2, 5, 8, 10]
+filas = []
+for N, rho in zip(N_validacion, P["rho_validacion"]):
+    dfB, dfC = correr_combinacion(N, rho, P, P["corridas"])
+    teo = teoria_validacion(N, rho, P["mu"])
+    for df in (dfB, dfC):
+        for col in df.columns:
+            media, hw = Funciones.intervalo(df[col], P["confianza"])
+            filas.append([N, rho, col, teo[col], media, media - hw, media + hw,
+                          media - hw <= teo[col] <= media + hw,
+                          abs(media - teo[col]) / teo[col]])
+tabla = pd.DataFrame(filas, columns=["N", "rho", "Métrica", "Teoría", "Media sim",
+                                     "IC inf", "IC sup", "Dentro", "Error rel"])
+print(tabla.to_string(index=False, float_format=lambda x: f"{x:.5g}"))
+print("Dentro del IC:", tabla["Dentro"].sum(), "de", len(tabla))
+
+# 3) Ancho del IC vs número de corridas (N=2, rho=0.4)
+dfB, dfC = correr_combinacion(2, 0.4, P, 200)
+ms = [5, 10, 20, 30, 50, 100, 200]
+filas = []
+for m in ms:
+    _, hB = Funciones.intervalo(dfB["Cong. de llamada"][:m], P["confianza"])
+    _, hC = Funciones.intervalo(dfC["Wq [min]"][:m], P["confianza"])
+    filas.append([m, hB, hB * np.sqrt(m), hC, hC * np.sqrt(m)])
+print(pd.DataFrame(filas, columns=["m", "h llamada", "h*sqrt(m)", "h Wq", "h*sqrt(m) Wq"])
+      .to_string(index=False, float_format=lambda x: f"{x:.4g}"))
+
+dfB, dfC = correr_combinacion(2, 0.4, P, 200)
+ms = [5, 10, 20, 30, 50, 100, 200]
+anchos_B, anchos_C, filas = [], [], []
+for m in ms:
+    _, hB = Funciones.intervalo(dfB["Cong. de llamada"][:m], P["confianza"])
+    _, hC = Funciones.intervalo(dfC["Wq [min]"][:m], P["confianza"])
+    anchos_B.append(hB)
+    anchos_C.append(hC)
+    filas.append([m, hB, hB * np.sqrt(m), hC, hC * np.sqrt(m)])
+print(pd.DataFrame(filas, columns=["m", "h llamada", "h*sqrt(m)", "h Wq", "h*sqrt(m) Wq"])
+      .to_string(index=False, float_format=lambda x: f"{x:.4g}"))
+
+Funciones.grafica_ancho(ms, anchos_B, anchos_C)
 #5. Régimen transitorio.
 
 #6. Insensibilidad.
