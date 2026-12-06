@@ -1,7 +1,7 @@
 # Modelo teórico mediante cadenas de Markovde tiempo continuo (CTMC).
 
-# Importamos los parámetros generales del sistema e importamos la función de parámetros generales.
-from Funciones import Parametros_ini
+import numpy as np
+from Funciones import Parametros_ini# Importamos los parámetros generales del sistema
 
 # Obtenemos los parámetros del sistema.
 parametros = Parametros_ini()
@@ -107,6 +107,30 @@ def construir_matriz_Q(N, M, lambda_llegada, mu, nu, theta):
 
     return Q, estados
 
+# 4. PROBABILIDADES ESTACIONARIAS
+def calcular_probabilidades(Q):
+
+    # Convertimos la matriz Q en un arreglo de NumPy.
+    matriz_Q = np.array(Q, dtype=float)
+
+    cantidad = len(matriz_Q)
+
+    # Transponemos la matriz generadora.
+    A = matriz_Q.T.copy()
+
+    # Incorporamos la condicion de normalizacion.
+    A[-1, :] = 1.0
+
+    # Creamos el vector de resultados.
+    b = np.zeros(cantidad)
+
+    b[-1] = 1.0
+
+    # Resolvemos el sistema de ecuaciones.
+    pi = np.linalg.solve(A, b)
+
+    return pi
+
 # Prueba de funcionamiento
 if __name__ == "__main__":
 
@@ -125,8 +149,10 @@ if __name__ == "__main__":
     for destino, tasa in transiciones:
         print("Estado destino:", destino, "| Tasa:", tasa)
 
+
+
     print("\nMATRIZ GENERADORA Q")
-    
+
     Q, estados = construir_matriz_Q(
         N, M, lambda_llegada, mu, nu, theta
     )
@@ -147,3 +173,34 @@ if __name__ == "__main__":
         print("Matriz Q correcta")
     else:
         print("Error en la matriz Q")
+
+
+
+    print("\nPROBABILIDADES ESTACIONARIAS")
+
+    pi = calcular_probabilidades(Q)
+
+    print("Cantidad de probabilidades:", len(pi))
+    print("Suma de probabilidades:", sum(pi))
+
+    print("\nPrimeros 9 estados:")
+
+    for j in range(9):
+        print(estados[j], ":", round(pi[j], 8))
+
+    # Verificamos la ecuacion de equilibrio.
+    equilibrio = pi @ np.array(Q)
+
+    error_equilibrio = max(abs(equilibrio))
+
+    print("\nError de equilibrio:", error_equilibrio)
+
+    # Validamos las probabilidades estacionarias.
+    if (error_equilibrio < parametros["tolerancia"]
+        and abs(sum(pi) - 1) < parametros["tolerancia"]
+        and min(pi) >= -parametros["tolerancia"]):
+
+        print("Probabilidades estacionarias correctas")
+
+    else:
+        print("Error en las probabilidades estacionarias")
