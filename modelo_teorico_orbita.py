@@ -68,6 +68,45 @@ def generar_transiciones(i, n, N, M, lambda_llegada, mu, nu, theta):
 
     return transiciones
 
+# 3. MATRIZ GENERADORA Q
+def construir_matriz_Q(N, M, lambda_llegada, mu, nu, theta):
+
+    # Generamos los estados del sistema.
+    estados = generar_estados(N, M)
+    cantidad = len(estados)
+
+    # Asociamos cada estado con su posición en la matriz.
+    indices = {}
+
+    for posicion, estado in enumerate(estados):
+        indices[estado] = posicion
+
+    # Creamos una matriz cuadrada llena de ceros.
+    Q = [[0.0 for j in range(cantidad)]
+         for i in range(cantidad)]
+
+    # Recorremos todos los estados.
+    for fila, estado in enumerate(estados):
+        i, n = estado
+
+        transiciones = generar_transiciones(
+            i, n, N, M, lambda_llegada, mu, nu, theta
+        )
+
+        tasa_total = 0.0
+
+        # Asignamos las tasas de transición.
+        for destino, tasa in transiciones:
+
+            columna = indices[destino]
+            Q[fila][columna] += tasa
+            tasa_total += tasa
+
+        # Calculamos el elemento de la diagonal.
+        Q[fila][fila] = -tasa_total
+
+    return Q, estados
+
 # Prueba de funcionamiento
 if __name__ == "__main__":
 
@@ -85,3 +124,26 @@ if __name__ == "__main__":
 
     for destino, tasa in transiciones:
         print("Estado destino:", destino, "| Tasa:", tasa)
+
+    print("\nMATRIZ GENERADORA Q")
+    
+    Q, estados = construir_matriz_Q(
+        N, M, lambda_llegada, mu, nu, theta
+    )
+
+    print("Dimensiones:", len(Q), "x", len(Q[0]))
+
+    posicion = estados.index((1, 2))
+
+    print("Diagonal del estado (1, 2):",
+          Q[posicion][posicion])
+
+    # Verificamos que todas las filas sumen cero.
+    error_maximo = max(abs(sum(fila)) for fila in Q)
+
+    print("Error maximo en las filas:", error_maximo)
+
+    if error_maximo < parametros["tolerancia"]:
+        print("Matriz Q correcta")
+    else:
+        print("Error en la matriz Q")
