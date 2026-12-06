@@ -4,10 +4,10 @@ Definicion de funciones para el codigo principal
 def Parametros_ini():
     # 1. PARÁMETROS PRINCIPALES DEL SISTEMA
     g = 1                  # Número del grupo
-    lambda_llegada = 0.8   # Tasa de llegada de usuarios por minuto
-    mu = 1.0               # Tasa de servicio por servidor
-    N = 2                  # Número de servidores
-    nu = 0.5               # Tasa de reintento por usuario
+    lambda_llegada = 2.0   # Tasa de llegada de usuarios por minuto
+    mu = 0.5               # Tasa de servicio por servidor
+    N = 5                  # Número de servidores
+    nu = 1.0               # Tasa de reintento por usuario
     theta = 0.1            # Tasa de renuncia por usuario
 
     # 2. CONFIGURACIÓN DE LA SIMULACIÓN
@@ -65,7 +65,7 @@ def Parametros_ini():
     crecimiento = 0.30     # Crecimiento del tráfico del 30 %
 
     # Fuentes finitas - Congestión de tiempo y llamada
-    K_fuentes = 4                        # Cantidad de fuentes
+    K_fuentes = 10                       # Cantidad de fuentes
     alpha = lambda_llegada / K_fuentes   # Tasa individual: 0.2 conexiones/min
     tiempo_medio_fuente = 1 / alpha      # Tiempo medio: 5 minutos
 
@@ -73,3 +73,4 @@ def Parametros_ini():
     T_estacionario = 10000  # Duración total en minutos
     T_calentamiento = 2000  # Periodo inicial que se descarta
 
+    return locals()
