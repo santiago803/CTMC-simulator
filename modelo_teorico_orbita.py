@@ -131,6 +131,29 @@ def calcular_probabilidades(Q):
 
     return pi
 
+# 5. INDICADORES TEORICOS DEL SISTEMA
+def calcular_indicadores(estados, pi, N, lambda_llegada, theta):
+
+    media_orbita = 0.0
+    prob_ocupacion = 0.0
+
+    # Recorremos todos los estados y sus probabilidades.
+    for j, estado in enumerate(estados):
+
+        i, n = estado
+
+        # Numero medio de usuarios en la orbita.
+        media_orbita += n * pi[j]
+
+        # Probabilidad de ocupacion completa.
+        if i == N:
+            prob_ocupacion += pi[j]
+
+    # Fraccion de usuarios que renuncian.
+    fraccion_renuncia = (theta * media_orbita) / lambda_llegada
+
+    return media_orbita, prob_ocupacion, fraccion_renuncia
+
 # Prueba de funcionamiento
 if __name__ == "__main__":
 
@@ -204,3 +227,20 @@ if __name__ == "__main__":
 
     else:
         print("Error en las probabilidades estacionarias")
+
+
+
+    print("\nINDICADORES TEORICOS")
+
+    media_orbita, prob_ocupacion, fraccion_renuncia = calcular_indicadores(
+        estados, pi, N, lambda_llegada, theta
+    )
+
+    print("Numero medio de usuarios en la orbita:",
+          round(media_orbita, 6))
+
+    print("Probabilidad de ocupacion completa:",
+          round(prob_ocupacion * 100, 6), "%")
+
+    print("Fraccion de usuarios que renuncian:",
+          round(fraccion_renuncia * 100, 6), "%")
