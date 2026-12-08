@@ -72,7 +72,5 @@ def Parametros_ini():
     # 9. VALIDACIÓN EN RÉGIMEN ESTACIONARIO
     T_estacionario = 10000  # Duración total en minutos
     T_calentamiento = 2000  # Periodo inicial que se descarta
-    
-    return locals()
 
     return locals()
