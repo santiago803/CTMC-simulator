@@ -464,6 +464,287 @@ def validar_simulacion(resultado, N, T, theta):
 
 
 
+# 9. CALCULO DE INDICADORES DE TELETRAFICO
+
+def calcular_indicadores_simulados(resultado, N, lambda_llegada, mu):
+
+    T = resultado["reloj"]
+
+    generados = resultado["generados"]
+
+    # Trafico ofrecido teorico.
+    trafico_ofrecido_teorico = lambda_llegada / mu
+
+    # Trafico ofrecido estimado.
+    trafico_ofrecido = generados / (T * mu)
+
+    # Trafico cursado medido.
+    trafico_cursado = resultado["area_servidores"] / T
+
+    # Numero medio de usuarios en la orbita.
+    media_orbita = resultado["area_orbita"] / T
+
+    # Probabilidad de ocupacion completa.
+    prob_ocupacion = (
+        resultado["tiempo_ocupacion_completa"] / T
+    )
+
+    # Utilizacion media de los servidores.
+    utilizacion = trafico_cursado / N
+
+    # Fraccion de usuarios que renuncian.
+    fraccion_renuncia = (
+        resultado["renunciados"] / generados
+        if generados > 0 else None
+    )
+
+    # Fraccion de usuarios enviados a la orbita.
+    fraccion_orbita = (
+        resultado["enviados_orbita"] / generados
+        if generados > 0 else None
+    )
+
+    # Tiempo medio en el sistema de usuarios que salieron.
+    tiempo_medio_sistema = (
+        np.mean(resultado["tiempos_sistema"])
+        if resultado["tiempos_sistema"] else None
+    )
+
+    # Tiempo medio de quienes finalizaron su paso por la orbita.
+    tiempo_medio_orbita = (
+        np.mean(resultado["tiempos_orbita"])
+        if resultado["tiempos_orbita"] else None
+    )
+
+    # Tiempo medio en orbita de todos los usuarios que salieron.
+    # Incluye tiempos iguales a cero para servicios directos.
+    tiempo_medio_orbita_todos = (
+        np.mean(resultado["tiempos_orbita_todos"])
+        if resultado["tiempos_orbita_todos"] else None
+    )
+
+    # Tiempo medio de los servicios terminados.
+    tiempo_medio_servicio = (
+        resultado["duracion_total_atenciones"]
+        / resultado["servicios_terminados"]
+        if resultado["servicios_terminados"] > 0 else None
+    )
+
+    return {
+        "trafico_ofrecido_teorico": trafico_ofrecido_teorico,
+        "trafico_ofrecido": trafico_ofrecido,
+        "trafico_cursado": trafico_cursado,
+        "media_orbita": media_orbita,
+        "prob_ocupacion": prob_ocupacion,
+        "utilizacion": utilizacion,
+        "fraccion_renuncia": fraccion_renuncia,
+        "fraccion_orbita": fraccion_orbita,
+        "tiempo_medio_sistema": tiempo_medio_sistema,
+        "tiempo_medio_orbita": tiempo_medio_orbita,
+        "tiempo_medio_orbita_todos": tiempo_medio_orbita_todos,
+        "tiempo_medio_servicio": tiempo_medio_servicio
+    }
+
+
+
+# 10. GRAFICAS DE EVOLUCION TEMPORAL
+
+def graficar_simulacion(resultado, N, titulo):
+
+    tiempo = resultado["historial_tiempo"]
+    servidores = resultado["historial_servidores"]
+    orbita = resultado["historial_orbita"]
+
+    fig, ejes = plt.subplots(
+        2, 1, figsize=(12, 7), sharex=True
+    )
+
+    # Evolucion de los servidores ocupados.
+    ejes[0].step(
+        tiempo,
+        servidores,
+        where="post",
+        color="blue",
+        label="Servidores ocupados"
+    )
+
+    # Capacidad maxima del sistema.
+    ejes[0].axhline(
+        N,
+        color="red",
+        linestyle="--",
+        label="Capacidad maxima"
+    )
+
+    ejes[0].set_ylabel("Servidores ocupados")
+    ejes[0].set_ylim(-0.2, N + 0.5)
+    ejes[0].set_yticks(range(N + 1))
+    ejes[0].grid(True)
+    ejes[0].legend()
+
+    # Evolucion de los usuarios en la orbita.
+    ejes[1].step(
+        tiempo,
+        orbita,
+        where="post",
+        color="orange",
+        label="Usuarios en orbita"
+    )
+
+    ejes[1].set_xlabel("Tiempo (minutos)")
+    ejes[1].set_ylabel("Usuarios en orbita")
+    ejes[1].set_xlim(0, resultado["reloj"])
+    ejes[1].grid(True)
+    ejes[1].legend()
+
+    fig.suptitle(titulo)
+
+    plt.tight_layout()
+
+
+
+# 11. PRESENTACION DE INDICADORES SIMULADOS
+
+def mostrar_indicadores(indicadores_sin, indicadores_con):
+
+    indicadores = [
+        ("Trafico ofrecido teorico (E)",
+         "trafico_ofrecido_teorico", False),
+
+        ("Trafico ofrecido estimado (E)",
+         "trafico_ofrecido", False),
+
+        ("Trafico cursado (E)",
+         "trafico_cursado", False),
+
+        ("Usuarios medios en orbita",
+         "media_orbita", False),
+
+        ("Probabilidad ocupacion completa",
+         "prob_ocupacion", True),
+
+        ("Utilizacion de servidores",
+         "utilizacion", True),
+
+        ("Fraccion de renuncias",
+         "fraccion_renuncia", True),
+
+        ("Fraccion enviada a orbita",
+         "fraccion_orbita", True),
+
+        ("Tiempo medio sistema (min)",
+         "tiempo_medio_sistema", False),
+
+        ("Tiempo medio en orbita (min)",
+         "tiempo_medio_orbita", False),
+
+        ("Tiempo orbita de todos (min)",
+         "tiempo_medio_orbita_todos", False),
+
+        ("Tiempo medio servicio (min)",
+         "tiempo_medio_servicio", False)
+    ]
+
+    filas = []
+
+    for nombre, clave, porcentaje in indicadores:
+
+        valor_sin = indicadores_sin[clave]
+        valor_con = indicadores_con[clave]
+
+        valores = []
+
+        for valor in [valor_sin, valor_con]:
+
+            if valor is None:
+                valores.append("No disponible")
+
+            elif porcentaje:
+                valores.append(f"{valor * 100:.6f}%")
+
+            else:
+                valores.append(f"{valor:.6f}")
+
+        filas.append([
+            nombre,
+            valores[0],
+            valores[1]
+        ])
+
+    imprimir_tabla(
+        "INDICADORES SIMULADOS DE TELETRAFICO",
+        ["Indicador", "Sin renuncia", "Con renuncia"],
+        filas
+    )
+
+
+
+# 12. VALIDACION DE INDICADORES SIMULADOS
+
+def validar_indicadores(resultado, indicadores, N, tolerancia):
+
+    T = resultado["reloj"]
+
+    # Convertimos los historiales en arreglos de NumPy.
+    tiempo = np.array(resultado["historial_tiempo"])
+    servidores = np.array(resultado["historial_servidores"])
+    orbita = np.array(resultado["historial_orbita"])
+
+    # Duracion entre eventos consecutivos.
+    intervalos = np.diff(tiempo)
+
+    # Reconstruimos las areas desde el historial.
+    area_servidores = np.sum(
+        servidores[:-1] * intervalos
+    )
+
+    area_orbita = np.sum(
+        orbita[:-1] * intervalos
+    )
+
+    # Reconstruimos el tiempo de ocupacion completa.
+    tiempo_completo = np.sum(
+        intervalos[servidores[:-1] == N]
+    )
+
+    return {
+        "Historial cronologico":
+            bool(np.all(intervalos >= 0)),
+
+        "Duracion total":
+            abs(np.sum(intervalos) - T) < tolerancia,
+
+        "Area de servidores":
+            abs(area_servidores
+                - resultado["area_servidores"]) < tolerancia,
+
+        "Area de orbita":
+            abs(area_orbita
+                - resultado["area_orbita"]) < tolerancia,
+
+        "Tiempo ocupacion completa":
+            abs(tiempo_completo
+                - resultado["tiempo_ocupacion_completa"])
+            < tolerancia,
+
+        "Trafico cursado valido":
+            0 <= indicadores["trafico_cursado"] <= N + tolerancia,
+
+        "Media orbita valida":
+            indicadores["media_orbita"] >= 0,
+
+        "Probabilidad ocupacion valida":
+            0 <= indicadores["prob_ocupacion"] <= 1 + tolerancia,
+
+        "Utilizacion valida":
+            0 <= indicadores["utilizacion"] <= 1 + tolerancia,
+
+        "Duracion de servicios valida":
+            0 <= resultado["duracion_total_atenciones"]
+            <= resultado["area_servidores"] + tolerancia
+    }
+
+
 
 # Prueba de funcionamiento.
 if __name__ == "__main__":
@@ -757,3 +1038,84 @@ if __name__ == "__main__":
     else:
 
         print("\nSe encontraron errores en la simulacion")
+
+
+
+    # CALCULO DE INDICADORES SIMULADOS
+
+    indicadores_sin = calcular_indicadores_simulados(
+        resultado_sin,
+        parametros["N"],
+        parametros["lambda_llegada"],
+        parametros["mu"]
+    )
+
+    indicadores_con = calcular_indicadores_simulados(
+        resultado_con,
+        parametros["N"],
+        parametros["lambda_llegada"],
+        parametros["mu"]
+    )
+
+    # Presentacion de resultados.
+    mostrar_indicadores(
+        indicadores_sin,
+        indicadores_con
+    )
+
+    # VALIDACION DE LOS INDICADORES
+
+    pruebas_sin = validar_indicadores(
+        resultado_sin,
+        indicadores_sin,
+        parametros["N"],
+        parametros["tolerancia"]
+    )
+
+    pruebas_con = validar_indicadores(
+        resultado_con,
+        indicadores_con,
+        parametros["N"],
+        parametros["tolerancia"]
+    )
+
+    filas_pruebas = []
+
+    for nombre in pruebas_sin:
+
+        filas_pruebas.append([
+            nombre,
+            "Correcto" if pruebas_sin[nombre] else "Error",
+            "Correcto" if pruebas_con[nombre] else "Error"
+        ])
+
+    imprimir_tabla(
+        "VALIDACION DE INDICADORES SIMULADOS",
+        ["Prueba", "Sin renuncia", "Con renuncia"],
+        filas_pruebas
+    )
+
+    # Verificamos todas las pruebas.
+    if all(pruebas_sin.values()) and all(pruebas_con.values()):
+
+        print("\nIndicadores validados correctamente")
+
+    else:
+
+        print("\nSe encontraron errores en los indicadores")
+
+    # GRAFICAS DE EVOLUCION TEMPORAL
+
+    graficar_simulacion(
+        resultado_sin,
+        parametros["N"],
+        "Sistema con orbita sin renuncia"
+    )
+
+    graficar_simulacion(
+        resultado_con,
+        parametros["N"],
+        "Sistema con orbita con renuncia"
+    )
+
+    plt.show()
