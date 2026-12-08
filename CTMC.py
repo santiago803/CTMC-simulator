@@ -96,6 +96,7 @@ if teo["C"] is not None:                           # solo si el sistema con cola
 
 # correr() ejecuta 30 veces el simulador (semillas distintas) y devuelve media e IC al 95 % de cada métrica.
 # comparar() pega la columna "Teoría" y marca con True/False si la teoría cae dentro del IC.
+
 sim_B = Funciones.correr(Funciones.simular_sin_cola, P)
 print("=== SIN COLA (Erlang-B) ===")
 print(Funciones.comparar(teo["B"], sim_B).to_string(float_format=lambda x: f"{x:.4g}"))
@@ -188,20 +189,7 @@ Funciones.grafica_estados(pi_B, mB, pi_C, mC)      # barras CTMC vs simulación 
 # Corre ambos simuladores 'corridas' veces para una combinación (N, rho), en régimen estacionario
 # (T_estacionario con calentamiento descartado) y devuelve dos tablas: una por sistema, una fila por corrida.
 def correr_combinacion(N, rho, P, corridas):
-    mu = P["mu"]
-    lam = rho * N * mu                             # de rho = lam / (N mu) se despeja lam
-    res_B, res_C = [], []
-    for i in range(corridas):
-        rng = np.random.default_rng(P["semilla"] + i)    # semilla distinta por corrida
-        reg = []
-        Funciones.simular_sin_cola(lam, mu, N, P["T_estacionario"], rng, registro=reg)
-        res_B.append(Funciones.metricas_sin_cola(reg, N, P["T_calentamiento"], P["T_estacionario"]))
-
-        rng = np.random.default_rng(P["semilla"] + i)    # misma semilla para el sistema con cola
-        reg = []
-        Funciones.simular_con_cola(lam, mu, N, P["T_estacionario"], rng, registro=reg)
-        res_C.append(Funciones.metricas_con_cola(reg, N, P["T_calentamiento"], P["T_estacionario"]))
-    return pd.DataFrame(res_B), pd.DataFrame(res_C)
+    return Funciones.correr_estacionario_combinacion(N, rho, P, corridas)
 
 # Valores teóricos (estacionarios) de las cinco métricas que se validan
 def teoria_validacion(N, rho, mu):
@@ -278,9 +266,176 @@ Funciones.grafica_transitoria(P, N)                # espera media según el inst
 
 #6. Insensibilidad.
 
+# Se repiten ambos sistemas cambiando SOLO la distribución del servicio (misma media 1/mu):
+# exponencial ("exp"), determinística ("det") e hiperexponencial con CV = 2 ("hiper").
+# Corre las 30 corridas de ambos sistemas con un tipo de servicio, en régimen estacionario
+# (T_estacionario con calentamiento descartado), y devuelve dos tablas: una por sistema, una fila por corrida.
+def correr_servicio(N, rho, P, servicio):
+    return Funciones.correr_estacionario_combinacion(
+        N, rho, P, P["corridas"], servicio=servicio, incluir_pi=True
+    )
+
+P = Funciones.Parametros_ini()                     # se recarga P y se restablece N (el punto 4 lo había cambiado)
+N, mu = P["N"], P["mu"]
+
+# a) Comprobar que los tres servicios tienen media 1/mu y el CV pedido (se generan muchas muestras y se miden)
+rng = np.random.default_rng(0)
+for tipo in ["exp", "det", "hiper"]:
+    x = Funciones.generar_servicios_vec(400000, mu, tipo, rng, P["CV_servicio"])
+    print(tipo, "media =", round(x.mean(), 4), "| CV =", round(x.std() / x.mean(), 3))
+
+# b) Resultados para dos cargas (rho = 0.4 es la del grupo; rho = 0.8 hace más visibles las diferencias)
+for rho in [0.4, 0.8]:
+    lam = rho * N * mu
+    A = lam / mu
+    C = Funciones.erlang_c(A, N)
+    wq = C / (N * mu - lam)                        # Wq teórico para servicio exponencial (M/M/N)
+    print(f"\n=== rho = {rho} | Erlang-B = {Funciones.erlang_b(A, N):.4f} | "
+          f"Erlang-C = {C:.4f} | Wq M/M/N = {wq:.4f} ===")
+    resumen = {}
+    for servicio in ["exp", "det", "hiper"]:
+        dfB, dfC = correr_servicio(N, rho, P, servicio)
+        resumen[servicio] = pd.concat([dfB.mean(), dfC.mean()])     # media de las corridas, métrica por métrica
+    # Qué mirar: sin cola (congestiones y pi_i) NO debe cambiar entre columnas; con cola (Wq, Lq) SÍ.
+    print(pd.DataFrame(resumen).to_string(float_format=lambda x: f"{x:.4g}"))
+    # Aproximación de Allen-Cunneen: Wq(M/G/N) ≈ (1 + CV^2)/2 * Wq(M/M/N)
+    # factor 0.5 para determinístico (CV = 0) y 2.5 para CV = 2
+    print("Wq aprox. determinístico:", round(0.5 * wq, 4),
+          "| Wq aprox. hiperexp.:", round((1 + P["CV_servicio"] ** 2) / 2 * wq, 4))
+
+
 #7. Congestión de tiempo y de llamada.
 
+P = Funciones.Parametros_ini()                     # se recarga P y se restablecen N y mu
+N, mu = P["N"], P["mu"]
+
+# a) Llegadas de Poisson: las dos congestiones coinciden
+
+# Para cada combinación (N, rho) se mide, corrida por corrida, la DIFERENCIA (tiempo - llamada)
+# y se calcula su IC al 95 %: si el IC contiene al 0, no hay evidencia de que sean distintas.
+N_poisson = [1, 2, 5, 8, 10]
+filas = []
+for Nn, rho in zip(N_poisson, P["rho_validacion"]):
+    dfB, _ = Funciones.correr_estacionario_combinacion(Nn, rho, P, P["corridas"])
+    tiempos = dfB["Cong. de tiempo"].to_numpy()
+    llamadas = dfB["Cong. de llamada"].to_numpy()
+    difs = tiempos - llamadas
+    mt, _ = Funciones.intervalo(tiempos, P["confianza"])
+    ml, _ = Funciones.intervalo(llamadas, P["confianza"])
+    md, hd = Funciones.intervalo(difs, P["confianza"])
+    lam = rho * Nn * mu
+    filas.append([Nn, rho, Funciones.erlang_b(lam / mu, Nn), mt, ml, md, md - hd, md + hd,
+                  md - hd <= 0 <= md + hd])
+print("=== POISSON: congestión de tiempo vs de llamada ===")
+print(pd.DataFrame(filas, columns=["N", "rho", "Erlang-B", "Tiempo", "Llamada", "Dif.",
+                                   "IC inf", "IC sup", "0 dentro"]).to_string(index=False, float_format=lambda x: f"{x:.4g}"))
+
+# b) K fuentes finitas: ahora las dos congestiones son distintas
+
+K, alpha = P["K_fuentes"], P["alpha"]
+a = alpha / mu
+tiempos, llamadas, difs = [], [], []
+for i in range(P["corridas"]):
+    rng = np.random.default_rng(P["semilla"] + i)
+    d = Funciones.simular_fuentes_finitas_estacionario(
+        alpha, mu, N, K, P["T_calentamiento"], P["T_estacionario"], rng
+    )
+    tiempos.append(d["Cong. de tiempo"])
+    llamadas.append(d["Cong. de llamada"])
+    difs.append(d["Cong. de tiempo"] - d["Cong. de llamada"])
+print(f"\n=== FUENTES FINITAS: K = {K}, alpha = {alpha}, N = {N} ===")
+for nombre, serie, teo in [("Congestión de tiempo", tiempos, Funciones.engset_tiempo(K, a, N)),
+                           ("Congestión de llamada", llamadas, Funciones.engset_llamada(K, a, N)),
+                           ("Diferencia (tiempo - llamada)", difs,
+                            Funciones.engset_tiempo(K, a, N) - Funciones.engset_llamada(K, a, N))]:
+    media, hw = Funciones.intervalo(serie, P["confianza"])
+    print(f"{nombre:30s} teoría (Engset) = {teo:.5f} | sim = {media:.5f} | "
+          f"IC = [{media - hw:.5f}, {media + hw:.5f}] | dentro: {media - hw <= teo <= media + hw}")
+print("Con Poisson y el mismo lambda = K*alpha, Erlang-B daría:", round(Funciones.erlang_b(K * alpha / mu, N), 5))
+
+
+# c) Variando K con el tráfico total lambda = K*alpha fijo: con K grande se parece cada vez más a Poisson
+
+Ks = [3, 4, 8, 20, 100]
+filas, t_sim, l_sim = [], [], []
+for Kk in Ks:
+    al = P["lambda_llegada"] / Kk
+    tt, ll = [], []
+    for i in range(P["corridas"]):
+        rng = np.random.default_rng(P["semilla"] + i)
+        d = Funciones.simular_fuentes_finitas_estacionario(
+            al, mu, N, Kk, P["T_calentamiento"], P["T_estacionario"], rng
+        )
+        tt.append(d["Cong. de tiempo"])
+        ll.append(d["Cong. de llamada"])
+    mt, _ = Funciones.intervalo(tt, P["confianza"])
+    ml, _ = Funciones.intervalo(ll, P["confianza"])
+    t_sim.append(mt)
+    l_sim.append(ml)
+    filas.append([Kk, al, Funciones.engset_tiempo(Kk, al / mu, N), mt,
+                  Funciones.engset_llamada(Kk, al / mu, N), ml])
+print("\n=== VARIANDO K (lambda = K*alpha = 0.8 fijo) ===")
+print(pd.DataFrame(filas, columns=["K", "alpha", "Tiempo teo", "Tiempo sim", "Llamada teo", "Llamada sim"])
+      .to_string(index=False, float_format=lambda x: f"{x:.4g}"))
+Funciones.grafica_fuentes(Ks, t_sim, l_sim, P["lambda_llegada"], mu, N)    # curvas Engset + puntos simulados
+
 #8. Dimensionamiento.
+
+P = Funciones.Parametros_ini()
+A_grupo = P["A"]                                   # tráfico del grupo
+A_crec = A_grupo * (1 + P["crecimiento"])          # tráfico con +30 %
+GoS = P["GoS"]                                     # objetivo: 1 %
+
+# a) Curvas GoS vs N: para cada A se aumenta N hasta que el GoS teórico baja de 2e-4
+traficos = [0.5, A_grupo, A_crec, 2, 4, 8]
+curvas, filas = {}, []
+for A in traficos:
+    Ns, sim = [], []
+    N = 1
+    while True:
+        m, hw = Funciones.gos_simulado(A, N, P)    # 30 corridas de T = 2000 min
+        Ns.append(N)
+        sim.append(m)
+        filas.append([A, N, Funciones.erlang_b(A, N), m, m - hw, m + hw])
+        if Funciones.erlang_b(A, N) < 2e-4:
+            break
+        N += 1
+    curvas[A] = (Ns, sim)
+tabla = pd.DataFrame(filas, columns=["A", "N", "GoS Erlang-B", "GoS sim", "IC inf", "IC sup"])
+print(tabla[tabla["A"].isin([A_grupo, A_crec])].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+
+# b) Circuitos necesarios para GoS <= 1 %: teoría (Erlang-B) vs simulación
+print("\nA [Erl]   N teórico   N simulado")
+for A in traficos:
+    Nt = Funciones.circuitos_necesarios(A, GoS)
+    Ns, sim = curvas[A]
+    Nsim = next(n for n, g in zip(Ns, sim) if g <= GoS)    # primer N cuyo GoS simulado cumple
+    print(f"{A:<10g}{Nt:<12d}{Nsim}")
+N_grupo = Funciones.circuitos_necesarios(A_grupo, GoS)
+N_crec = Funciones.circuitos_necesarios(A_crec, GoS)
+print(f"\nGrupo: A = {A_grupo:g} -> N = {N_grupo} | +30 %: A = {A_crec:g} -> N = {N_crec}")
+
+# c) Economía de escala: tráfico máximo por circuito con GoS = 1 %
+print("\n N    A_max   A_max/N")
+for n in [1, 2, 4, 5, 8, 10, 20, 50, 100]:
+    a = Funciones.trafico_maximo(n, GoS)
+    print(f"{n:>3d}  {a:7.3f}  {a / n:.3f}")
+
+# d) Sensibilidad: se parte del punto de operación (A_grupo, N_grupo) y se cambia una magnitud a la vez
+B0 = Funciones.erlang_b(A_grupo, N_grupo)
+m0, _ = Funciones.gos_simulado(A_grupo, N_grupo, P)
+print(f"\nBase: A = {A_grupo:g}, N = {N_grupo}: GoS sim = {m0:.4f} | Erlang-B = {B0:.4f}")
+for nombre, A, N in [("Tráfico +30 %", A_crec, N_grupo),
+                     ("Un circuito menos", A_grupo, N_grupo - 1),
+                     ("Un circuito más", A_grupo, N_grupo + 1)]:
+    m, hw = Funciones.gos_simulado(A, N, P)
+    b = Funciones.erlang_b(A, N)
+    print(f"{nombre:20s} sim = {m:.4f} ± {hw:.4f} (x{m / m0:.2f}) | Erlang-B = {b:.4f} (x{b / B0:.2f})")
+# elasticidad exacta: d ln B / d ln A = N - A(1 - B)
+print("Elasticidad al tráfico:", N_grupo - A_grupo * (1 - B0))
+
+Funciones.grafica_dimensionamiento(curvas, N_grupo, A_grupo, N_crec, A_crec, GoS)   # guarda dimensionamiento.png
+
 
 '''
 2. Sistema con órbita
