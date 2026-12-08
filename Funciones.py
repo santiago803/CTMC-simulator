@@ -78,6 +78,18 @@ def Parametros_ini():
     T_calentamiento = 2000  # Periodo inicial que se descarta
     return locals()
 
+def erlang_b(A, N):
+    B = 1.0
+    for k in range(1, N + 1):
+        B = A * B / (k + A * B)
+    return B
+
+def erlang_c(A, N):
+    if A >= N:
+        return 1.0
+    B = erlang_b(A, N)
+    return N * B / (N - A * (1 - B))
+
 def generar_llegadas(lam, T, rng):
     """Instantes de llegada (Poisson) hasta el tiempo T."""
     llegadas = []
@@ -139,6 +151,111 @@ def preparar(lam, mu, T, rng, a=None, s=None):
         llegadas = generar_llegadas(lam, T, rng)
         servicios = [rng.exponential(1 / mu) for _ in llegadas]
     return llegadas, servicios
+
+def simular_sin_cola(lam, mu, N, T, rng, a=None, s=None, registro=None):
+    llegadas, servicios = preparar(lam, mu, T, rng, a, s)
+    libre_en = [0.0] * N
+    intervalos = []
+    cursadas = 0
+    rechazadas = 0
+    trafico_ofrecido = sum(servicios)
+
+    for u in range(len(llegadas)):
+        t = llegadas[u]
+        sv = servicios[u]
+        k = None
+        for i in range(N):
+            if libre_en[i] <= t:      # si coincide con una salida, primero sale
+                k = i
+                break
+        if k is None:
+            rechazadas += 1
+            if registro is not None:
+                registro.append({"usuario": u + 1, "llegada": t, "inicio": None, "fin": None})
+        else:
+            libre_en[k] = t + sv
+            intervalos.append((t, t + sv))
+            cursadas += 1
+            if registro is not None:
+                registro.append({"usuario": u + 1, "llegada": t, "inicio": t, "fin": t + sv})
+
+    generadas = len(llegadas)
+    duracion = sum(min(fin, T) - ini for ini, fin in intervalos)
+    bloqueado = tiempo_todos_ocupados(intervalos, N, T)
+    trafico_ofrecido = trafico_ofrecido / T
+    trafico_cursado = duracion / T
+
+    return {
+        "Conexiones generadas": generadas,
+        "Conexiones cursadas": cursadas,
+        "Conexiones rechazadas": rechazadas,
+        "Tráfico ofrecido [Erl]": trafico_ofrecido,
+        "Tráfico cursado [Erl]": trafico_cursado,
+        "Tráfico rechazado [Erl]": trafico_ofrecido - trafico_cursado,
+        "Tiempo bloqueado [min]": bloqueado,
+        "Duración total conexiones [min]": duracion,
+        "Congestión de tiempo": bloqueado / T,
+        "Congestión de llamada": rechazadas / generadas,
+        "Congestión de tráfico": (trafico_ofrecido - trafico_cursado) / trafico_ofrecido,
+        "GoS": rechazadas / generadas,
+    }
+
+def simular_con_cola(lam, mu, N, T, rng, a=None, s=None, registro=None):
+    llegadas, servicios = preparar(lam, mu, T, rng, a, s)
+    libre_en = [0.0] * N
+    intervalos = []
+    esperas = []
+    cursadas = 0
+    en_cola_final = 0
+    area_cola = 0.0
+    trafico_ofrecido = sum(servicios)
+
+    for u in range(len(llegadas)):
+        t = llegadas[u]
+        sv = servicios[u]
+        k = libre_en.index(min(libre_en))
+        inicio = max(t, libre_en[k])
+        libre_en[k] = inicio + sv
+        esperas.append(inicio - t)
+        if registro is not None:
+            registro.append({"usuario": u + 1, "llegada": t, "inicio": inicio, "fin": inicio + sv})
+
+        area_cola += min(inicio, T) - t
+        if inicio <= T:
+            cursadas += 1
+            intervalos.append((inicio, inicio + sv))
+        else:
+            en_cola_final += 1
+
+    generadas = len(llegadas)
+    esperas = np.array(esperas)
+    quienes_esperan = esperas[esperas > 1e-12]
+    duracion = sum(min(fin, T) - ini for ini, fin in intervalos)
+
+    if len(quienes_esperan) > 0:
+        media_espera_pos = quienes_esperan.mean()
+        espera_min = quienes_esperan.min()
+        espera_max = quienes_esperan.max()
+    else:
+        media_espera_pos = espera_min = espera_max = np.nan
+
+    return {
+        "Conexiones generadas": generadas,
+        "Conexiones cursadas": cursadas,
+        "Conexiones en espera": len(quienes_esperan),
+        "Tráfico ofrecido [Erl]": trafico_ofrecido / T,
+        "Tráfico cursado [Erl]": duracion / T,
+        "Cola al finalizar (esperada)": en_cola_final,
+        "Longitud media de la cola Lq": area_cola / T,
+        "Espera media Wq [min] (todos)": esperas.mean(),
+        "Espera media | espera>0 [min]": media_espera_pos,
+        "Espera mínima [min] (aprox.)": espera_min,
+        "Espera máxima [min] (aprox.)": espera_max,
+        "Tiempo todos ocupados [min]": tiempo_todos_ocupados(intervalos, N, T),
+        "Duración total atenciones [min]": duracion,
+        "P(espera)": len(quienes_esperan) / generadas,
+    }
+
 
 def tabla_eventos(registro):
     """Arma (instante, evento, estado) a partir del registro. La salida va antes que la llegada."""
@@ -293,7 +410,58 @@ def grafica_ancho(ms, anchos_B, anchos_C):
     plt.savefig("ancho_ic.png", dpi=110)
     plt.show()
 
+def espera_media(reg, t_ini):
+    """Espera media de los usuarios que llegan después de t_ini."""
+    esperas = [r["inicio"] - r["llegada"] for r in reg if r["llegada"] >= t_ini]
+    return np.mean(esperas)
 
+def wq_por_calentamiento(N, rho, T, fracciones, P, corridas):
+    """Wq por corrida, descartando el primer (fraccion * T) de cada simulación."""
+    mu = P["mu"]
+    lam = rho * N * mu
+    series = {f: [] for f in fracciones}
+    for i in range(corridas):
+        rng = np.random.default_rng(P["semilla"] + i)
+        reg = []
+        simular_con_cola(lam, mu, N, T, rng, registro=reg)
+        for f in fracciones:
+            series[f].append(espera_media(reg, f * T))
+    return series
+
+def curva_transitoria(N, rho, P, T=1440, ancho_bin=60, corridas=500):
+    """Espera media según el instante de llegada, dividida entre Wq teórico."""
+    mu = P["mu"]
+    lam = rho * N * mu
+    A = lam / mu
+    wq_teo = erlang_c(A, N) / (N * mu - lam)
+    n_bins = int(T // ancho_bin)
+    suma = np.zeros(n_bins)
+    cuenta = np.zeros(n_bins)
+    for i in range(corridas):
+        rng = np.random.default_rng(P["semilla"] + i)
+        reg = []
+        simular_con_cola(lam, mu, N, T, rng, registro=reg)
+        for r in reg:
+            b = int(r["llegada"] // ancho_bin)
+            suma[b] += r["inicio"] - r["llegada"]
+            cuenta[b] += 1
+    centros = (np.arange(n_bins) + 0.5) * ancho_bin
+    return centros, suma / cuenta / wq_teo
+
+def grafica_transitoria(P, N):
+    plt.figure(figsize=(10, 5))
+    for rho in P["rho_transitorio"]:
+        centros, curva = curva_transitoria(N, rho, P)
+        plt.plot(centros, curva, label=f"ρ = {rho}")
+    plt.axhline(1, color="k", ls="--", label="Valor estacionario")
+    for t in (60, 240):
+        plt.axvline(t, color="gray", ls=":")
+    plt.xlabel("Instante de llegada [min]")
+    plt.ylabel("Espera media / Wq teórico")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig("transitorio_wq.png", dpi=110)
+    plt.show()
 
 
 
