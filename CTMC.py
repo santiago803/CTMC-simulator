@@ -16,16 +16,19 @@ def teoria_1_1(lam, mu, N, T):
     out = {}                                       # aquí se guardan las dos tablas
 
     #Sin cola (Erlang-B) 
-    B = Funciones.erlang_b(A, N)                   # probabilidad de bloqueo: de ella sale casi todo
+    B = Funciones.erlang_b(A, N)
     out["B"] = pd.DataFrame({
         "Valor teórico": [
-            lam * T,                 # conexiones generadas: llegadas esperadas en T minutos
-            lam * T * (1 - B),       # cursadas: las que NO fueron bloqueadas
-            lam * T * B,             # rechazadas: las bloqueadas
-            A,                       # tráfico ofrecido [Erl]
-            A * (1 - B),             # tráfico cursado [Erl]
-            A * B,                   # tráfico rechazado [Erl]
-            B * T,                   # tiempo bloqueado [min]: fracción B del tiempo con todo ocupado
+            lam * T,                 # conexiones generadas
+            lam * T * (1 - B),       # cursadas
+            lam * T * B,             # rechazadas
+            A,                       # tráfico ofrecido medido [Erl]
+            A,                       # tráfico ofrecido estimado [Erl]
+            A * (1 - B),             # tráfico cursado medido [Erl]
+            A * (1 - B),             # tráfico cursado estimado [Erl]
+            A * B,                   # tráfico rechazado medido [Erl]
+            A * B,                   # tráfico rechazado estimado [Erl]
+            B * T,                   # tiempo bloqueado [min]
             A * (1 - B) * T,         # duración total de las conexiones [min]
             B,                       # congestión de tiempo
             B,                       # congestión de llamada (PASTA)
@@ -33,7 +36,9 @@ def teoria_1_1(lam, mu, N, T):
             B,                       # grado de servicio (GoS)
         ]},
         index=["Conexiones generadas", "Conexiones cursadas", "Conexiones rechazadas",
-               "Tráfico ofrecido [Erl]", "Tráfico cursado [Erl]", "Tráfico rechazado [Erl]",
+               "Tráfico ofrecido medido [Erl]", "Tráfico ofrecido estimado [Erl]",
+               "Tráfico cursado medido [Erl]", "Tráfico cursado estimado [Erl]",
+               "Tráfico rechazado medido [Erl]", "Tráfico rechazado estimado [Erl]",
                "Tiempo bloqueado [min]", "Duración total conexiones [min]",
                "Congestión de tiempo", "Congestión de llamada", "Congestión de tráfico", "GoS"])
 
@@ -104,6 +109,10 @@ print(Funciones.comparar(teo["B"], sim_B).to_string(float_format=lambda x: f"{x:
 sim_C = Funciones.correr(Funciones.simular_con_cola, P)
 print("\n=== CON COLA (Erlang-C) ===")
 print(Funciones.comparar(teo["C"], sim_C).to_string(float_format=lambda x: f"{x:.4g}"))
+
+Funciones.grafica_evolucion_temporal(P)      # guarda evolucion_temporal.png
+teoria_1_1(1.2 * P["N"] * P["mu"], P["mu"], P["N"], 120) # imprime advertencia de inestabilidad
+Funciones.grafica_inestabilidad(P, rho_inestable=1.2, T_inestable=120) # guarda inestabilidad_cola.png
 
 
 #2. Prueba con traza fija.
