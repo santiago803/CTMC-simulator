@@ -449,3 +449,4 @@ Funciones.grafica_dimensionamiento(curvas, N_grupo, A_grupo, N_crec, A_crec, GoS
 '''
 2. Sistema con órbita
 '''
+
