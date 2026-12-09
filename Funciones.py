@@ -2,12 +2,13 @@
 Definicion de funciones para el codigo principal
 '''
 def Parametros_ini():
+    """Reúne todos los parámetros del proyecto en un solo diccionario."""
     # 1. PARÁMETROS PRINCIPALES DEL SISTEMA
     g = 1                  # Número del grupo
-    lambda_llegada = 2.0   # Tasa de llegada de usuarios por minuto
+    lambda_llegada = 2     # Tasa de llegada de usuarios por minuto
     mu = 0.5               # Tasa de servicio por servidor
     N = 5                  # Número de servidores
-    nu = 1.0               # Tasa de reintento por usuario
+    nu = 1                 # Tasa de reintento por usuario
     theta = 0.1            # Tasa de renuncia por usuario
 
     # 2. CONFIGURACIÓN DE LA SIMULACIÓN
@@ -29,13 +30,8 @@ def Parametros_ini():
     N_traza = 2
     cantidad_usuarios = 10
 
-    # Tiempos entre llegadas
-    a = [1 + ((3 * k + g) % 4)
-        for k in range(1, cantidad_usuarios + 1)]
-
-    # Tiempos de servicio
-    s = [3 + ((2 * k + g) % 5)
-        for k in range(1, cantidad_usuarios + 1)]
+    a = [1 + ((3 * k + g) % 4) for k in range(1, cantidad_usuarios + 1)]
+    s = [3 + ((2 * k + g) % 5) for k in range(1, cantidad_usuarios + 1)]
 
     # 5. TRUNCAMIENTO DE LAS CADENAS DE MARKOV
     K = 50                 # Truncamiento inicial para Erlang-C
@@ -51,26 +47,20 @@ def Parametros_ini():
     valores_nu = [0.1 * mu, 0.25 * mu, 0.5 * mu, 1.0 * mu, 2.0 * mu, 5.0 * mu, 10.0 * mu]
 
     # 8. EXPERIMENTOS DE LA PRIMERA PARTE
-    # Combinaciones de carga para la validación
     rho_validacion = [0.2, 0.4, 0.6, 0.8, 0.9]
-
-    # Cargas para el análisis del régimen transitorio
     rho_transitorio = [0.5, 0.8, 0.95]
-
-    # Duraciones de simulación: 1, 4 y 24 horas (minutos)
     tiempos_transitorio = [60, 240, 1440]
 
     CV_servicio = 2        # Coeficiente de variación del servicio
     GoS = 0.01             # Grado de servicio del 1 %
     crecimiento = 0.30     # Crecimiento del tráfico del 30 %
 
-    # Fuentes finitas - Congestión de tiempo y llamada
-    K_fuentes = 10                       # Cantidad de fuentes
-    alpha = lambda_llegada / K_fuentes   # Tasa individual: 0.2 conexiones/min
-    tiempo_medio_fuente = 1 / alpha      # Tiempo medio: 5 minutos
+    # Fuentes finitas
+    K_fuentes = 4
+    alpha = lambda_llegada / K_fuentes
+    tiempo_medio_fuente = 1 / alpha
 
     # 9. VALIDACIÓN EN RÉGIMEN ESTACIONARIO
-    T_estacionario = 10000  # Duración total en minutos
-    T_calentamiento = 2000  # Periodo inicial que se descarta
-
+    T_estacionario = 10000
+    T_calentamiento = 2000
     return locals()
