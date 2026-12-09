@@ -1,12 +1,14 @@
 """Modelo CTMC del sistema sin cola con órbita.
 
 Estado (i, n): i servidores ocupados y n usuarios en la órbita. La
-truncación n=M se refleja; su validez se comprueba con P(n=M).
+truncación n=M se refleja; su validez se comprueba con la probabilidad
+de frontera y comparando los indicadores al aumentar M.
 """
 from __future__ import annotations
 
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 
 from Funciones import Parametros_ini
 
@@ -111,7 +113,11 @@ def _indicadores_completos(estados, pi, N, lambda_llegada, mu, theta):
 
 
 def resolver_modelo(N, M, lambda_llegada, mu, nu, theta, tolerancia=1e-8):
-    """Resuelve la CTMC y amplía M hasta que la frontera sea despreciable."""
+    """Resuelve la CTMC y verifica la estabilidad numérica al aumentar M.
+
+    La prueba compara las dos últimas truncaciones y exige una frontera
+    pequeña. Es una comprobación numérica, no una cota exacta del error.
+    """
     if min(N, mu, lambda_llegada) <= 0 or nu < 0 or theta < 0:
         raise ValueError("Los parámetros deben ser positivos (theta y nu pueden ser cero).")
     if theta == 0 and lambda_llegada >= N * mu:
@@ -120,26 +126,32 @@ def resolver_modelo(N, M, lambda_llegada, mu, nu, theta, tolerancia=1e-8):
         raise ValueError("Sin renuncia, nu debe ser positivo para vaciar la órbita.")
 
     M_actual = max(10, int(M))
-    while M_actual <= 500:
+    anterior = None
+    claves = ("media_orbita", "prob_ocupacion", "fraccion_renuncia", "trafico_cursado")
+    while M_actual <= 600:
         Q, estados = construir_matriz_Q(
             N, M_actual, lambda_llegada, mu, nu, theta
         )
         pi = calcular_probabilidades(Q, tolerancia)
         frontera = probabilidad_limite(estados, pi, M_actual)
-        if frontera <= tolerancia:
-            resultado = _indicadores_completos(
-                estados, pi, N, lambda_llegada, mu, theta
-            )
+        resultado = _indicadores_completos(estados, pi, N, lambda_llegada, mu, theta)
+        diferencias = ({clave: abs(resultado[clave] - anterior[clave]) for clave in claves}
+                       if anterior is not None else None)
+        if (diferencias is not None and frontera <= tolerancia
+                and max(diferencias.values()) <= tolerancia):
             resultado.update({
                 "M": M_actual,
                 "prob_limite": frontera,
+                "M_comparado": M_actual - 25,
+                "diferencias_truncamiento": diferencias,
                 "error_equilibrio": float(np.max(np.abs(pi @ Q))),
                 "estados": estados,
                 "pi": pi,
             })
             return resultado
+        anterior = resultado
         M_actual += 25
-    raise ValueError("La frontera de truncación no fue despreciable hasta M=500.")
+    raise ValueError("No convergieron frontera e indicadores al comparar truncamientos hasta M=600.")
 
 
 def media_orbita_un_servidor(lambda_llegada, mu, nu):
@@ -162,27 +174,36 @@ def graficar_CTMC(N, lambda_llegada, mu, nu, theta, niveles=2):
             i, n, N, niveles, lambda_llegada, mu, nu, theta
         ):
             if (j, m) == (i + 1, n):
-                etiqueta, tipo = r"$\lambda$", "llegada"
+                tipo = "llegada"
             elif (j, m) == (i, n + 1):
-                etiqueta, tipo = r"$\lambda$", "llegada"
+                tipo = "llegada"
             elif j == i - 1:
-                etiqueta, tipo = "$" + str(i) + r"\mu$", "servicio"
+                tipo = "servicio"
             elif j == i + 1:
-                etiqueta, tipo = "$" + str(n) + r"\nu$", "reintento"
+                tipo = "reintento"
             else:
-                etiqueta, tipo = "$" + str(n) + r"\theta$", "renuncia"
+                tipo = "renuncia"
             x1, y1, x2, y2 = i, -n, j, -m
             ax.annotate("", (x2, y2), (x1, y1),
                         arrowprops={"arrowstyle": "->", "color": colores[tipo],
                                     "connectionstyle": "arc3,rad=0.18",
                                     "shrinkA": 18, "shrinkB": 18})
-            ax.text((x1 + x2) / 2, (y1 + y2) / 2 + 0.12, etiqueta,
-                    color=colores[tipo], ha="center", fontsize=9)
     for i, n in estados:
         ax.scatter(i, -n, s=900, facecolor="white", edgecolor="black", zorder=3)
         ax.text(i, -n, f"({i},{n})", ha="center", va="center", zorder=4)
-    ax.text(N / 2, -niveles - 0.55, "⋮  La órbita continúa", ha="center")
-    ax.set_title("CTMC del sistema con órbita")
+    ax.text(N / 2, -niveles - 0.45, "⋮  La órbita continúa", ha="center")
+    ax.set_title("CTMC con órbita: primeros niveles (i, n)")
+    etiquetas = [
+        ("llegada", r"Llegada: $\lambda$"),
+        ("servicio", r"Fin de servicio: $i\mu$"),
+        ("reintento", r"Reintento exitoso: $n\nu$"),
+    ]
+    if theta > 0:
+        etiquetas.append(("renuncia", r"Renuncia: $n\theta$"))
+    ax.legend(handles=[Line2D([0], [0], color=colores[tipo], lw=2, label=texto)
+                       for tipo, texto in etiquetas],
+              loc="upper center", bbox_to_anchor=(0.5, -0.04), ncol=2,
+              frameon=False)
     ax.set_axis_off()
     fig.tight_layout()
     return fig

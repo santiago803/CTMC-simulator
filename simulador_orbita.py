@@ -5,6 +5,7 @@ import random
 from statistics import fmean
 
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 
 from Funciones import Parametros_ini
 
@@ -115,6 +116,14 @@ def simular_orbita(N, lambda_llegada, mu, nu, theta, T, semilla,
         "tiempo_ocupacion_completa": 0.0, "tiempos_sistema": [],
         "tiempos_orbita": [],
     }
+    # Estas comprobaciones se actualizan en cada evento, sin almacenar
+    # toda la trayectoria durante las simulaciones largas.
+    comprobaciones = {
+        "Capacidad": True,
+        "Órbita no negativa": True,
+        "Historial cronológico": True,
+        "Balances durante la corrida": True,
+    }
 
     while reloj < T:
         ocupados, en_orbita = len(servidores), len(orbita)
@@ -122,6 +131,7 @@ def simular_orbita(N, lambda_llegada, mu, nu, theta, T, semilla,
             rng, ocupados, en_orbita, lambda_llegada, mu, nu, theta
         )
         siguiente = min(T, reloj + espera)
+        comprobaciones["Historial cronológico"] &= siguiente >= reloj
         intervalo = siguiente - reloj
         area_servidores += ocupados * intervalo
         area_orbita += en_orbita * intervalo
@@ -188,6 +198,15 @@ def simular_orbita(N, lambda_llegada, mu, nu, theta, T, semilla,
                 obs["tiempos_sistema"].append(usuario["tiempo_sistema"])
                 obs["tiempos_orbita"].append(usuario["tiempo_orbita"])
 
+        ocupados_actuales, orbita_actual = len(servidores), len(orbita)
+        comprobaciones["Capacidad"] &= 0 <= ocupados_actuales <= N
+        comprobaciones["Órbita no negativa"] &= orbita_actual >= 0
+        comprobaciones["Balances durante la corrida"] &= (
+            generados == servicios_terminados + renunciados + ocupados_actuales + orbita_actual
+            and enviados_orbita == reintentos_exitosos + renunciados + orbita_actual
+            and cursados == servicios_terminados + ocupados_actuales
+        )
+
         if registrar_historial:
             historial_tiempo.append(reloj)
             historial_servidores.append(len(servidores))
@@ -235,6 +254,7 @@ def simular_orbita(N, lambda_llegada, mu, nu, theta, T, semilla,
         "historial_tiempo": historial_tiempo,
         "historial_servidores": historial_servidores,
         "historial_orbita": historial_orbita,
+        "comprobaciones_eventos": comprobaciones,
         "observacion": obs,
     }
 
@@ -243,6 +263,7 @@ def validar_simulacion(resultado, N, T, theta, tolerancia=1e-9):
     tiempo = resultado["historial_tiempo"]
     ocupados = resultado["historial_servidores"]
     orbita = resultado["historial_orbita"]
+    comprobaciones = resultado.get("comprobaciones_eventos", {})
     return {
         "Balance de usuarios": resultado["generados"] == (
             resultado["servicios_terminados"] + resultado["renunciados"]
@@ -255,10 +276,11 @@ def validar_simulacion(resultado, N, T, theta, tolerancia=1e-9):
         "Balance de servicios": resultado["cursados"] == (
             resultado["servicios_terminados"] + resultado["servidores_ocupados"]
         ),
-        "Capacidad": all(0 <= i <= N for i in ocupados),
-        "Órbita no negativa": all(n >= 0 for n in orbita),
+        "Capacidad": comprobaciones.get("Capacidad", True) and all(0 <= i <= N for i in ocupados),
+        "Órbita no negativa": comprobaciones.get("Órbita no negativa", True) and all(n >= 0 for n in orbita),
         "Reloj": abs(resultado["reloj"] - T) <= tolerancia,
-        "Historial cronológico": all(b >= a for a, b in zip(tiempo, tiempo[1:])),
+        "Historial cronológico": comprobaciones.get("Historial cronológico", True) and all(b >= a for a, b in zip(tiempo, tiempo[1:])),
+        "Balances durante la corrida": comprobaciones.get("Balances durante la corrida", True),
         "Sin renuncias si theta=0": theta > 0 or resultado["renunciados"] == 0,
     }
 
@@ -272,8 +294,8 @@ def calcular_indicadores_simulados(resultado, N, lambda_llegada, mu):
         "media_orbita": resultado["area_orbita"] / T,
         "prob_ocupacion": resultado["tiempo_ocupacion_completa"] / T,
         "utilizacion": resultado["area_servidores"] / (N * T),
-        "fraccion_renuncia": resultado["renunciados"] / resultado["generados"],
-        "fraccion_orbita": resultado["enviados_orbita"] / resultado["generados"],
+        "fraccion_renuncia": resultado["renunciados"] / resultado["generados"] if resultado["generados"] else 0.0,
+        "fraccion_orbita": resultado["enviados_orbita"] / resultado["generados"] if resultado["generados"] else 0.0,
         "tiempo_medio_sistema": _media(resultado["tiempos_sistema"]),
         "tiempo_medio_orbita": _media(resultado["tiempos_orbita"]),
         "tiempo_medio_orbita_todos": _media(resultado["tiempos_orbita_todos"]),
@@ -296,6 +318,7 @@ def graficar_simulacion(resultado, N, titulo):
     ejes[1].step(tiempo, resultado["historial_orbita"], where="post",
                  color="tab:orange", label="Usuarios en órbita")
     ejes[1].set(xlabel="Tiempo (min)", ylabel="Órbita")
+    ejes[1].yaxis.set_major_locator(MaxNLocator(integer=True))
     ejes[1].grid(alpha=.35)
     ejes[1].legend()
     fig.tight_layout()

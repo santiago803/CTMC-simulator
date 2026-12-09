@@ -53,6 +53,13 @@ CLAVES_CTMC = [
     ("fraccion_renuncia", "Fracción de renuncias"),
     ("trafico_cursado", "Tráfico cursado (E)"),
 ]
+CLAVES_TRANSITORIAS = [
+    (clave, etiqueta) for clave, etiqueta in CLAVES_OPERATIVAS
+    if clave in {"generados", "cursados", "enviados_orbita", "renunciados",
+                 "servicios_terminados", "trafico_ofrecido", "trafico_cursado",
+                 "usuarios_orbita", "media_orbita", "prob_ocupacion",
+                 "tiempo_ocupacion_completa", "duracion_total_atenciones"}
+]
 
 
 def calcular_intervalo(datos, confianza=0.95):
@@ -63,7 +70,14 @@ def calcular_intervalo(datos, confianza=0.95):
         raise ValueError("El enunciado exige al menos 30 corridas independientes.")
     if confianza != 0.95:
         raise ValueError("Este reporte está configurado para IC del 95%.")
-    t_critico = T_CRITICO_95_N30 if n == 30 else 1.96
+    # Aproximación de Cornish-Fisher al cuantil t de Student (n >= 30).
+    z, gl = 1.959963984540054, n - 1
+    t_critico = T_CRITICO_95_N30 if n == 30 else (
+        z + (z**3 + z)/(4*gl)
+        + (5*z**5 + 16*z**3 + 3*z)/(96*gl**2)
+        + (3*z**7 + 19*z**5 + 17*z**3 - 15*z)/(384*gl**3)
+        + (79*z**9 + 776*z**7 + 1482*z**5 - 1920*z**3 - 945*z)/(92160*gl**4)
+    )
     media = float(valores.mean())
     margen = float(t_critico * valores.std(ddof=1) / math.sqrt(n))
     return {
@@ -121,6 +135,70 @@ def prediccion_operativa(modelo, lambda_llegada, mu, theta, duracion):
         "tiempo_ocupacion_completa": p_lleno * duracion,
         "duracion_total_atenciones": L_s * duracion,
     }
+
+
+def prediccion_transitoria(N, M, lam, mu, nu, theta, duracion, paso=0.01):
+    """Integra probabilidades y áreas desde (0,0), por Runge-Kutta de orden 4."""
+    # Cada fila representa n usuarios en órbita; cada columna, i ocupados.
+    n = np.arange(M + 1, dtype=float)[:, None]
+    i = np.arange(N + 1, dtype=float)[None, :]
+    p = np.zeros((M + 1, N + 1)); p[0, 0] = 1.0
+    areas = np.zeros(5)  # órbita, ocupados, llenos, inicios, abandonos
+    max_tasa = lam + N * mu + M * (nu + theta)
+    pasos = math.ceil(duracion / min(paso, 2.0 / max_tasa))
+    dt = duracion / pasos
+
+    def derivada(x):
+        dx = np.zeros_like(x)
+        llegadas_libres = lam * x[:, :-1]
+        dx[:, :-1] -= llegadas_libres; dx[:, 1:] += llegadas_libres
+        bloqueadas = lam * x[:-1, -1]
+        dx[:-1, -1] -= bloqueadas; dx[1:, -1] += bloqueadas
+        servicios = x[:, 1:] * (i[:, 1:] * mu)
+        dx[:, 1:] -= servicios; dx[:, :-1] += servicios
+        reintentos = x[1:, :-1] * (n[1:, :] * nu)
+        dx[1:, :-1] -= reintentos; dx[:-1, 1:] += reintentos
+        renuncias = x[1:, :] * (n[1:, :] * theta)
+        dx[1:, :] -= renuncias; dx[:-1, :] += renuncias
+        llenos = x[:, -1].sum()
+        recompensas = np.array([(x*n).sum(), (x*i).sum(), llenos,
+                                 lam*(1-llenos) + reintentos.sum(), renuncias.sum()])
+        return dx, recompensas
+
+    for _ in range(pasos):
+        k1, a1 = derivada(p)
+        k2, a2 = derivada(p + dt*k1/2)
+        k3, a3 = derivada(p + dt*k2/2)
+        k4, a4 = derivada(p + dt*k3)
+        p += dt*(k1 + 2*k2 + 2*k3 + k4)/6
+        areas += dt*(a1 + 2*a2 + 2*a3 + a4)/6
+    if abs(p.sum()-1) > 1e-8 or p.min() < -1e-9 or p[-1, :].sum() > 1e-8:
+        raise ValueError("Predicción transitoria: revisar paso o truncamiento.")
+    orbita, ocupados, llenos, inicios, renuncias = areas
+    return {
+        "generados": lam*duracion, "cursados": inicios,
+        "enviados_orbita": lam*llenos, "renunciados": renuncias,
+        "servicios_terminados": mu*ocupados, "trafico_ofrecido": lam/mu,
+        "trafico_cursado": ocupados/duracion, "usuarios_orbita": float((p*n).sum()),
+        "media_orbita": orbita/duracion, "prob_ocupacion": llenos/duracion,
+        "tiempo_ocupacion_completa": llenos, "duracion_total_atenciones": ocupados,
+    }
+
+
+def evaluar_transitorio(theta, semilla):
+    p = parametros
+    args = (p["N"], p["M"], p["lambda_llegada"], p["mu"], p["nu"], theta, p["T"])
+    fino = prediccion_transitoria(*args, paso=0.005)
+    grueso = prediccion_transitoria(*args, paso=0.01)
+    diferencia = max(abs(fino[k]-grueso[k]) for k in fino)
+    args_ampliados = (p["N"], p["M"] + 25, *args[2:])
+    ampliado = prediccion_transitoria(*args_ampliados, paso=0.005)
+    diferencia_M = max(abs(fino[k]-ampliado[k]) for k in fino)
+    if max(diferencia, diferencia_M) > 1e-6:
+        raise ValueError(f"Predicción transitoria no convergió: paso={diferencia}, M={diferencia_M}")
+    simulados = ejecutar_corridas(p["N"], p["lambda_llegada"], p["mu"], p["nu"],
+                                 theta, p["T"], 0, p["corridas"], semilla)
+    return comparar_resultados(ampliado, simulados, CLAVES_TRANSITORIAS), diferencia, diferencia_M
 
 
 def comparar_resultados(teoricos, simulados, claves=CLAVES_CTMC):
@@ -245,7 +323,7 @@ def graficar_comparacion_estacionaria(base_sin, base_con):
         eje.set_title(etiqueta)
         eje.grid(alpha=.3)
         eje.legend(fontsize=8)
-    fig.suptitle("Validación estacionaria: teoría frente a 30 corridas")
+    fig.suptitle(f"Validación estacionaria: teoría frente a {parametros['corridas']} corridas")
     fig.tight_layout()
     return fig
 
@@ -328,7 +406,8 @@ caso.onchange=elegirCaso; origen.onchange=destino.onchange=dibujarQ; elegirCaso(
 </script>"""
 
 
-def crear_reporte(ruta, base_sin, base_con, un_servidor, reintentos, limites):
+def crear_reporte(ruta, base_sin, base_con, un_servidor, reintentos, limites,
+                  transitorio_sin, transitorio_con, repetidas):
     filas_reintentos = [
         "<table><thead><tr><th>Caso</th><th>ν</th><th>CTMC E[n]</th><th>Simulado</th>",
         "<th>IC 95%</th><th>Error relativo</th><th>¿Teórico en IC?</th></tr></thead><tbody>",
@@ -349,15 +428,21 @@ def crear_reporte(ruta, base_sin, base_con, un_servidor, reintentos, limites):
         for caso, datos in reintentos.items()
         for fila in datos if not fila["dentro_ic"]
     ]
+    principales = base_sin[3] + base_con[3]
+    dentro = sum(fila["dentro_ic"] for fila in principales)
     explicacion = (
-        "Todos los cuatro indicadores principales quedan dentro de su IC95%. "
+        f"En los dos casos, {dentro} de {len(principales)} comparaciones principales "
+        "tienen el valor teórico dentro de su IC95%. "
         "En el barrido de reintentos, las comparaciones fuera del IC fueron: "
         + (", ".join(fuera) if fuera else "ninguna")
         + ". Esto puede ocurrir por variabilidad de Monte Carlo: un IC95% deja "
         "una probabilidad del 5% de no cubrir el valor teórico en cada comparación. "
-        "En esos puntos se recomienda aumentar la duración o el número de corridas "
-        "antes de atribuir la diferencia a un error del modelo."
+        "Se incluyen repeticiones independientes de esos puntos; un IC que excluye "
+        "el valor teórico no demuestra por sí solo un error del modelo."
     )
+    filas_extra = []
+    for caso, nu, fila in repetidas:
+        filas_extra.append({**fila, "indicador": f"{caso}, ν={nu:g}"})
     html = f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>Punto 2 - Sistema con órbita</title>
 <style>
@@ -374,16 +459,22 @@ img {{ width:100%; height:auto; border:1px solid #d6e0e8; }} @media print {{ bod
 <p>Resultados reproducibles para los dos casos: sin renuncia y con renuncia exponencial.</p>
 <h2>Desarrollo breve</h2>
 <p>El estado de la CTMC es (i, n): i servidores ocupados y n usuarios en la órbita. Se usan las tasas de clase: llegada λ, terminación iμ, reintento exitoso nν cuando i&lt;N y renuncia nθ. Un reintento con todos los servidores ocupados no cambia el estado.</p>
-<p>Se resuelve πQ=0 con suma de probabilidades igual a uno. La truncación n=M se acepta solo cuando P(n=M) es menor o igual a 1e-8. Después se ejecutan 30 corridas independientes, T=10000 min, calentamiento de 2000 min e IC95% de Student.</p>
+<p>Se resuelve πQ=0 con suma de probabilidades igual a uno. Se comprueban la probabilidad de frontera y la convergencia de indicadores al aumentar M. Las comparaciones estacionarias usan {parametros['corridas']} corridas de {parametros['T_estacionario']} min, con {parametros['T_calentamiento']} min de calentamiento e IC95% de Student (cuantil aproximado para más de 30 corridas).</p>
 <p>Para un servidor y sin renuncia se usa literalmente la ecuación 1 de clase: Lq=ρ²(1+μ/ν)/(1−ρ), con ρ=λ/μ. Para ν→∞ se construyen las probabilidades con las ecuaciones de balance πk=π(k−1)λ/tasa_salida(k); para ν→0 con renuncia se usa Erlang-B mediante la recurrencia vista en clase.</p>
 {matriz_html(base_sin[0]['M'], base_con[0]['M'])}
+<h2>Resultados transitorios: sistema inicialmente vacío</h2>
+<p>Estas tablas corresponden a {parametros['T']} minutos, sin calentamiento. Las predicciones se obtienen resolviendo las ecuaciones transitorias con RK4; se comparan dos tamaños de paso y dos truncamientos. Los tiempos medios de usuarios que ya salieron no se comparan aquí, porque hay usuarios que siguen en el sistema al terminar.</p>
+<h3>Sin renuncia</h3><div class="tabla">{_tabla_html(transitorio_sin[0])}</div>
+<p>Diferencia máxima al reducir el paso: {transitorio_sin[1]:.3e}; al ampliar M: {transitorio_sin[2]:.3e}.</p>
+<h3>Con renuncia</h3><div class="tabla">{_tabla_html(transitorio_con[0])}</div>
+<p>Diferencia máxima al reducir el paso: {transitorio_con[1]:.3e}; al ampliar M: {transitorio_con[2]:.3e}.</p>
 <h2>Validación CTMC</h2>
 <h3>Sin renuncia</h3><div class="tabla">{_tabla_html(base_sin[3])}</div>
-<p>Truncación: M={base_sin[0]['M']}; P(n=M)={base_sin[0]['prob_limite']:.3e}; error de equilibrio={base_sin[0]['error_equilibrio']:.3e}.</p>
+<p>Truncación: M={base_sin[0]['M']}, comparado con M={base_sin[0]['M_comparado']}; P(n=M)={base_sin[0]['prob_limite']:.3e}; error de equilibrio={base_sin[0]['error_equilibrio']:.3e}; diferencia máxima de indicadores={max(base_sin[0]['diferencias_truncamiento'].values()):.3e}.</p>
 <h3>Con renuncia</h3><div class="tabla">{_tabla_html(base_con[3])}</div>
-<p>Truncación: M={base_con[0]['M']}; P(n=M)={base_con[0]['prob_limite']:.3e}; error de equilibrio={base_con[0]['error_equilibrio']:.3e}.</p>
+<p>Truncación: M={base_con[0]['M']}, comparado con M={base_con[0]['M_comparado']}; P(n=M)={base_con[0]['prob_limite']:.3e}; error de equilibrio={base_con[0]['error_equilibrio']:.3e}; diferencia máxima de indicadores={max(base_con[0]['diferencias_truncamiento'].values()):.3e}.</p>
 <h2>Métricas solicitadas</h2>
-<p>Los conteos y las duraciones corresponden a la ventana estacionaria de 8000 min. El valor final de la órbita se compara con su media estacionaria.</p>
+<p>Los conteos y las duraciones corresponden a la ventana estacionaria de {parametros['T_estacionario'] - parametros['T_calentamiento']} min. El valor final de la órbita se compara con su media estacionaria.</p>
 <h3>Sin renuncia</h3><div class="tabla">{_tabla_html(comparar_resultados(base_sin[1], base_sin[2], CLAVES_OPERATIVAS))}</div>
 <h3>Con renuncia</h3><div class="tabla">{_tabla_html(comparar_resultados(base_con[1], base_con[2], CLAVES_OPERATIVAS))}</div>
 <h2>Validación de un servidor</h2>
@@ -391,6 +482,9 @@ img {{ width:100%; height:auto; border:1px solid #d6e0e8; }} @media print {{ bod
 <div class="tabla">{_tabla_html([un_servidor])}</div>
 <h2>Efecto de los reintentos</h2><div class="tabla">{''.join(filas_reintentos)}</div>
 <p class="nota">{escape(explicacion)}</p>
+<h3>Repetición independiente de puntos fuera del intervalo</h3>
+<p>Se repiten únicamente los puntos fuera del IC con {parametros['corridas']} semillas nuevas, sin descartar el resultado inicial. Estos intervalos no se combinan con los originales.</p>
+<div class="tabla">{_tabla_html(filas_extra) if filas_extra else '<p>No hubo puntos fuera del intervalo en esta ejecución.</p>'}</div>
 <p>Cuando ν tiende a infinito, la órbita tiende a una cola: Erlang-C sin renuncia y Erlang-A con renuncia. Cuando ν tiende a cero, sin renuncia la órbita crece sin límite; con renuncia se estabiliza por abandono.</p>
 <p>Límites: ν→0 con renuncia E[n]={limites['nu_cero_con_renuncia']:.6f}; ν→∞ sin renuncia E[cola]={limites['nu_infinito_sin_renuncia']:.6f}; ν→∞ con renuncia E[cola]={limites['nu_infinito_con_renuncia']:.6f}.</p>
 <h2>Figuras</h2><div class="figuras">
@@ -417,8 +511,22 @@ def ejecutar_experimentos(carpeta_resultados=None):
         p["N"], p["lambda_llegada"], p["mu"], p["nu"], p["theta"],
         p["semilla"] + p["corridas"]
     )
+    transitorio_sin = evaluar_transitorio(0.0, p["semilla"] + 40000)
+    transitorio_con = evaluar_transitorio(p["theta"], p["semilla"] + 50000)
     un_servidor = validar_un_servidor()
     reintentos = experimentar_reintentos(base_sin, base_con)
+    repetidas = []
+    for j, (caso, datos) in enumerate(reintentos.items()):
+        for indice, dato in enumerate(datos):
+            if dato["dentro_ic"]:
+                continue
+            theta = 0.0 if caso == "Sin renuncia" else p["theta"]
+            simulados = ejecutar_corridas(p["N"], p["lambda_llegada"], p["mu"],
+                dato["nu"], theta, p["T_estacionario"], p["T_calentamiento"],
+                p["corridas"], p["semilla"] + 100000 + 10000*j + 100*indice)
+            fila = comparar_resultados({"media_orbita": dato["teorico"]}, simulados,
+                                       [CLAVES_CTMC[0]])[0]
+            repetidas.append((caso, dato["nu"], fila))
     limites = calcular_limites(p["N"], p["lambda_llegada"], p["mu"], p["theta"])
 
     _guardar_figura(
@@ -446,7 +554,8 @@ def ejecutar_experimentos(carpeta_resultados=None):
     )
     crear_reporte(
         carpeta / "reporte_orbita.html",
-        base_sin, base_con, un_servidor, reintentos, limites
+        base_sin, base_con, un_servidor, reintentos, limites,
+        transitorio_sin, transitorio_con, repetidas
     )
 
     with (carpeta / "resumen_validacion.csv").open("w", encoding="utf-8", newline="") as archivo:
