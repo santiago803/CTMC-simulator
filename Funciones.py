@@ -95,6 +95,10 @@ def erlang_c(A, N):
 
 def generar_llegadas(lam, T, rng):
     """Instantes de llegada (Poisson) hasta el tiempo T usando generación en bloque de NumPy."""
+    if lam < 0:
+        raise ValueError("La tasa de llegada no puede ser negativa.")
+    if lam == 0:
+        return np.empty(0, dtype=np.float64)
     # Un proceso de Poisson tiene en promedio (lam * T) llegadas en el intervalo [0, T].
     # Se reserva un 15 % adicional (+ 32 de margen) para generar todo de una sola vez en C (NumPy)
     # y evitar que la última llegada se quede corta antes de alcanzar T.
@@ -229,6 +233,11 @@ def preparar(lam, mu, T, rng, a=None, s=None, servicio="exp", CV=2.0):
         # Modo traza fija: acumula los tiempos entre llegadas 'a' y convierte 's' a arreglo float64
         llegadas = np.cumsum(a, dtype=np.float64)
         servicios = np.asarray(s, dtype=np.float64)
+        if len(llegadas) != len(servicios):
+            raise ValueError("La traza debe tener un tiempo de servicio por llegada.")
+        # Solo se consideran llegadas observadas hasta el horizonte T.
+        dentro = llegadas <= T
+        llegadas, servicios = llegadas[dentro], servicios[dentro]
     else:
         # Modo estocástico: genera llegadas de Poisson y sus respectivos tiempos de servicio
         llegadas = generar_llegadas(lam, T, rng)
@@ -236,15 +245,23 @@ def preparar(lam, mu, T, rng, a=None, s=None, servicio="exp", CV=2.0):
     return llegadas, servicios
 
 def simular_sin_cola(lam, mu, N, T, rng, a=None, s=None, registro=None, servicio="exp", CV=2.0):
-    """Sistema con bloqueo (Erlang-B)."""
+    """Sistema con bloqueo (Erlang-B).
+
+    Tráfico medido: tiempo en [0,T] dividido por T. El tráfico rechazado
+    es la duración hipotética de las conexiones bloqueadas, recortada a T;
+    ofrecido medido = cursado medido + rechazado medido. Los estimados por
+    conteos usan el tiempo de servicio medio completo de las llegadas.
+    """
+    if N <= 0 or T <= 0:
+        raise ValueError("N y T deben ser positivos.")
     llegadas, servicios = preparar(lam, mu, T, rng, a, s, servicio, CV)
     # libre_en[i] guarda el instante en que se desocupa el servidor i (0.0 indica libre al inicio)
     libre_en = [0.0] * N
     intervalos = []
     cursadas = 0
     rechazadas = 0
-    # Suma total de tiempos de servicio de todas las llamadas ofrecidas al sistema
-    trafico_ofrecido = float(servicios.sum())
+    # Demanda hipotética de llamadas realmente rechazadas, dentro de [0,T].
+    duracion_rechazada = 0.0
 
     if registro is None:
         # Rama rápida (sin guardar historial detallado de cada usuario)
@@ -258,6 +275,7 @@ def simular_sin_cola(lam, mu, N, T, rng, a=None, s=None, registro=None, servicio
             if k is None:
                 # Si los N servidores están ocupados, la llamada se bloquea y se pierde
                 rechazadas += 1
+                duracion_rechazada += min(sv, max(0.0, T - t))
             else:
                 # Asigna el servidor k, actualiza su instante de liberación y registra el intervalo
                 fin = t + sv
@@ -274,6 +292,7 @@ def simular_sin_cola(lam, mu, N, T, rng, a=None, s=None, registro=None, servicio
                     break
             if k is None:
                 rechazadas += 1
+                duracion_rechazada += min(sv, max(0.0, T - t))
                 registro.append({"usuario": u, "llegada": float(t), "inicio": None, "fin": None})
             else:
                 fin = float(t + sv)
@@ -289,12 +308,12 @@ def simular_sin_cola(lam, mu, N, T, rng, a=None, s=None, registro=None, servicio
     bloqueado = tiempo_todos_ocupados(intervalos, N, T)
 
     # Tráfico medido (integral real de ocupación en [0, T] dividida por T)
-    trafico_ofrecido_med = trafico_ofrecido / T
     trafico_cursado_med = duracion / T
-    trafico_rechazado_med = trafico_ofrecido_med - trafico_cursado_med
+    trafico_rechazado_med = duracion_rechazada / T
+    trafico_ofrecido_med = trafico_cursado_med + trafico_rechazado_med
 
     # Tráfico estimado (a partir de conteos de llamadas y tiempo medio de servicio s_bar)
-    s_bar = float(servicios.mean()) if generadas > 0 else (1.0 / mu)
+    s_bar = float(servicios.mean()) if generadas > 0 else 0.0
     trafico_ofrecido_est = (generadas / T) * s_bar
     trafico_cursado_est = (cursadas / T) * s_bar
     trafico_rechazado_est = (rechazadas / T) * s_bar
@@ -312,13 +331,16 @@ def simular_sin_cola(lam, mu, N, T, rng, a=None, s=None, registro=None, servicio
         "Tiempo bloqueado [min]": bloqueado,
         "Duración total conexiones [min]": duracion,
         "Congestión de tiempo": bloqueado / T,
-        "Congestión de llamada": rechazadas / generadas,
-        "Congestión de tráfico": trafico_rechazado_med / trafico_ofrecido_med,
-        "GoS": rechazadas / generadas,
+        "Congestión de llamada": rechazadas / generadas if generadas else 0.0,
+        "Congestión de tráfico": (trafico_rechazado_med / trafico_ofrecido_med
+                                  if trafico_ofrecido_med else 0.0),
+        "GoS": rechazadas / generadas if generadas else 0.0,
     }
 
 def simular_con_cola(lam, mu, N, T, rng, a=None, s=None, registro=None, servicio="exp", CV=2.0):
     """Sistema con espera (Erlang-C) usando cola de prioridad (heapq)."""
+    if N <= 0 or T <= 0:
+        raise ValueError("N y T deben ser positivos.")
     llegadas, servicios = preparar(lam, mu, T, rng, a, s, servicio, CV)
     # Min-heap de tamaño N: mantiene ordenados los tiempos de liberación de los N servidores;
     # heap[0] siempre contiene el instante en que se libera el servidor más próximo.
@@ -382,13 +404,13 @@ def simular_con_cola(lam, mu, N, T, rng, a=None, s=None, registro=None, servicio
         "Tráfico cursado [Erl]": duracion / T,
         "Cola al finalizar (esperada)": en_cola_final,
         "Longitud media de la cola Lq": area_cola / T,
-        "Espera media Wq [min] (todos)": float(esperas.mean()),
+        "Espera media Wq [min] (todos)": float(esperas.mean()) if generadas else 0.0,
         "Espera media | espera>0 [min]": media_espera_pos,
         "Espera mínima [min] (aprox.)": espera_min,
         "Espera máxima [min] (aprox.)": espera_max,
         "Tiempo todos ocupados [min]": tiempo_todos_ocupados(intervalos, N, T),
         "Duración total atenciones [min]": duracion,
-        "P(espera)": len(quienes_esperan) / generadas,
+        "P(espera)": len(quienes_esperan) / generadas if generadas else 0.0,
     }
 
 # KERNELS NUMPY SIN DICCIONARIOS (PARA SIMULACIONES LARGAS)

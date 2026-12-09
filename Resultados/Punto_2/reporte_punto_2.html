@@ -52,7 +52,7 @@ caso.onchange=elegirCaso; origen.onchange=destino.onchange=dibujarQ; elegirCaso(
 <tr><td>Conexiones generadas</td><td>120.000000</td><td>118.433333</td><td>[114.098978, 122.767689]</td><td>1.305556%</td><td>Sí</td></tr>
 <tr><td>Conexiones que inician servicio</td><td>116.437235</td><td>115.433333</td><td>[111.434786, 119.431880]</td><td>0.862183%</td><td>Sí</td></tr>
 <tr><td>Conexiones enviadas a la órbita</td><td>48.282360</td><td>41.300000</td><td>[35.050066, 47.549934]</td><td>14.461514%</td><td>No</td></tr>
-<tr><td>Conexiones que renuncian</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>0.000000%</td><td>Sí</td></tr>
+<tr><td>Conexiones que renuncian</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>No aplica</td><td>Sí</td></tr>
 <tr><td>Servicios terminados</td><td>112.456459</td><td>111.466667</td><td>[107.466857, 115.466476]</td><td>0.880156%</td><td>Sí</td></tr>
 <tr><td>Tráfico ofrecido (E)</td><td>4.000000</td><td>3.947778</td><td>[3.803299, 4.092256]</td><td>1.305556%</td><td>Sí</td></tr>
 <tr><td>Tráfico cursado (E)</td><td>3.748549</td><td>3.623840</td><td>[3.481500, 3.766180]</td><td>3.326852%</td><td>Sí</td></tr>
@@ -79,12 +79,47 @@ caso.onchange=elegirCaso; origen.onchange=destino.onchange=dibujarQ; elegirCaso(
 <tr><td>Duración total de atenciones (min)</td><td>213.320611</td><td>215.282059</td><td>[207.671750, 222.892368]</td><td>0.919484%</td><td>Sí</td></tr>
 </tbody></table></div>
 <p>Diferencia máxima al reducir el paso: 1.023e-12; al ampliar M: 2.220e-16.</p>
+<h3>Seguimiento independiente: 300 corridas adicionales por caso</h3>
+<p>Después de observar las diferencias de la primera muestra, se ejecutó un seguimiento con 300 semillas nuevas por caso: sin renuncia desde 90001 hasta 90300, y con renuncia desde 91001 hasta 91300. Se usan la misma duración y el mismo estado inicial vacío. Esta comparación exploratoria se muestra por separado: no sustituye ni invalida las 30 corridas originales.</p>
+<h3>Seguimiento sin renuncia</h3><div class="tabla"><table><thead><tr><th>Indicador</th><th>Teórico</th><th>Simulado</th>
+<th>IC 95%</th><th>Error relativo</th><th>¿Teórico en IC?</th></tr></thead><tbody>
+<tr><td>Conexiones generadas</td><td>120.000000</td><td>119.670000</td><td>[118.464736, 120.875264]</td><td>0.275000%</td><td>Sí</td></tr>
+<tr><td>Conexiones que inician servicio</td><td>116.437235</td><td>116.400000</td><td>[115.320920, 117.479080]</td><td>0.031979%</td><td>Sí</td></tr>
+<tr><td>Conexiones enviadas a la órbita</td><td>48.282360</td><td>48.840000</td><td>[46.461285, 51.218715]</td><td>1.154955%</td><td>Sí</td></tr>
+<tr><td>Conexiones que renuncian</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>No aplica</td><td>Sí</td></tr>
+<tr><td>Servicios terminados</td><td>112.456459</td><td>112.450000</td><td>[111.381085, 113.518915]</td><td>0.005744%</td><td>Sí</td></tr>
+<tr><td>Tráfico ofrecido (E)</td><td>4.000000</td><td>3.989000</td><td>[3.948825, 4.029175]</td><td>0.275000%</td><td>Sí</td></tr>
+<tr><td>Tráfico cursado (E)</td><td>3.748549</td><td>3.754305</td><td>[3.705574, 3.803037]</td><td>0.153573%</td><td>Sí</td></tr>
+<tr><td>Usuarios en órbita al finalizar</td><td>3.562765</td><td>3.270000</td><td>[2.832806, 3.707194]</td><td>8.217345%</td><td>Sí</td></tr>
+<tr><td>Usuarios medios en órbita</td><td>2.616725</td><td>2.592383</td><td>[2.370922, 2.813844]</td><td>0.930247%</td><td>Sí</td></tr>
+<tr><td>Probabilidad de ocupación completa</td><td>0.402353</td><td>0.402104</td><td>[0.385438, 0.418769]</td><td>0.061986%</td><td>Sí</td></tr>
+<tr><td>Tiempo de ocupación completa (min)</td><td>24.141180</td><td>24.126216</td><td>[23.126304, 25.126128]</td><td>0.061986%</td><td>Sí</td></tr>
+<tr><td>Duración total de atenciones (min)</td><td>224.912918</td><td>225.258324</td><td>[222.334436, 228.182212]</td><td>0.153573%</td><td>Sí</td></tr>
+</tbody></table></div>
+<h3>Seguimiento con renuncia</h3><div class="tabla"><table><thead><tr><th>Indicador</th><th>Teórico</th><th>Simulado</th>
+<th>IC 95%</th><th>Error relativo</th><th>¿Teórico en IC?</th></tr></thead><tbody>
+<tr><td>Conexiones generadas</td><td>120.000000</td><td>120.803333</td><td>[119.594866, 122.011800]</td><td>0.669444%</td><td>Sí</td></tr>
+<tr><td>Conexiones que inician servicio</td><td>110.353145</td><td>111.186667</td><td>[110.246581, 112.126752]</td><td>0.755322%</td><td>Sí</td></tr>
+<tr><td>Conexiones enviadas a la órbita</td><td>39.399983</td><td>39.730000</td><td>[37.911450, 41.548550]</td><td>0.837606%</td><td>Sí</td></tr>
+<tr><td>Conexiones que renuncian</td><td>8.111107</td><td>8.096667</td><td>[7.555301, 8.638032]</td><td>0.178035%</td><td>Sí</td></tr>
+<tr><td>Servicios terminados</td><td>106.660305</td><td>107.543333</td><td>[106.601805, 108.484862]</td><td>0.827888%</td><td>Sí</td></tr>
+<tr><td>Tráfico ofrecido (E)</td><td>4.000000</td><td>4.026778</td><td>[3.986496, 4.067060]</td><td>0.669444%</td><td>Sí</td></tr>
+<tr><td>Tráfico cursado (E)</td><td>3.555344</td><td>3.568076</td><td>[3.528143, 3.608009]</td><td>0.358117%</td><td>Sí</td></tr>
+<tr><td>Usuarios en órbita al finalizar</td><td>1.535748</td><td>1.520000</td><td>[1.274069, 1.765931]</td><td>1.025442%</td><td>Sí</td></tr>
+<tr><td>Usuarios medios en órbita</td><td>1.351851</td><td>1.370558</td><td>[1.279798, 1.461318]</td><td>1.383807%</td><td>Sí</td></tr>
+<tr><td>Probabilidad de ocupación completa</td><td>0.328333</td><td>0.330783</td><td>[0.318663, 0.342902]</td><td>0.746019%</td><td>Sí</td></tr>
+<tr><td>Tiempo de ocupación completa (min)</td><td>19.699992</td><td>19.846957</td><td>[19.119793, 20.574121]</td><td>0.746019%</td><td>Sí</td></tr>
+<tr><td>Duración total de atenciones (min)</td><td>213.320611</td><td>214.084549</td><td>[211.688581, 216.480516]</td><td>0.358117%</td><td>Sí</td></tr>
+</tbody></table></div>
+<p>Las corridas son las unidades de muestreo del intervalo t. Algunos indicadores expresan la misma cantidad en otra escala y no son pruebas independientes; el resultado de un IC aislado no demuestra que el modelo sea correcto o incorrecto. Los límites del intervalo son estimaciones, no una garantía para esta muestra concreta.</p>
+<p>Cuando el valor teórico es cero, el error relativo no está definido y se presenta como «No aplica»; puede evaluarse en su lugar la diferencia absoluta.</p>
 <h2>Validación CTMC</h2>
+<p>La fracción de renuncias en el caso sin renuncia es cero por construcción; su coincidencia con el valor teórico no constituye una prueba estadística independiente. Los demás indicadores pueden estar correlacionados.</p>
 <h3>Sin renuncia</h3><div class="tabla"><table><thead><tr><th>Indicador</th><th>Teórico</th><th>Simulado</th>
 <th>IC 95%</th><th>Error relativo</th><th>¿Teórico en IC?</th></tr></thead><tbody>
 <tr><td>Usuarios medios en órbita</td><td>3.800133</td><td>3.842910</td><td>[3.708813, 3.977008]</td><td>1.125672%</td><td>Sí</td></tr>
 <tr><td>Probabilidad de ocupación completa</td><td>0.475456</td><td>0.477270</td><td>[0.471937, 0.482602]</td><td>0.381488%</td><td>Sí</td></tr>
-<tr><td>Fracción de renuncias</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>0.000000%</td><td>Sí</td></tr>
+<tr><td>Fracción de renuncias</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>No aplica</td><td>Sí</td></tr>
 <tr><td>Tráfico cursado (E)</td><td>4.000000</td><td>4.006180</td><td>[3.992668, 4.019692]</td><td>0.154493%</td><td>Sí</td></tr>
 </tbody></table></div>
 <p>Truncación: M=150, comparado con M=125; P(n=M)=1.481e-15; error de equilibrio=9.610e-16; diferencia máxima de indicadores=1.862e-10.</p>
@@ -103,14 +138,14 @@ caso.onchange=elegirCaso; origen.onchange=destino.onchange=dibujarQ; elegirCaso(
 <tr><td>Conexiones generadas</td><td>16000.000000</td><td>16030.733333</td><td>[15996.983884, 16064.482783]</td><td>0.192083%</td><td>Sí</td></tr>
 <tr><td>Conexiones que inician servicio</td><td>16000.000000</td><td>16030.466667</td><td>[15996.984566, 16063.948768]</td><td>0.190417%</td><td>Sí</td></tr>
 <tr><td>Conexiones enviadas a la órbita</td><td>7607.298277</td><td>7631.366667</td><td>[7532.034899, 7730.698434]</td><td>0.316386%</td><td>Sí</td></tr>
-<tr><td>Conexiones que renuncian</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>0.000000%</td><td>Sí</td></tr>
+<tr><td>Conexiones que renuncian</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>No aplica</td><td>Sí</td></tr>
 <tr><td>Servicios terminados</td><td>16000.000000</td><td>16029.900000</td><td>[15996.402449, 16063.397551]</td><td>0.186875%</td><td>Sí</td></tr>
 <tr><td>Tráfico ofrecido (E)</td><td>4.000000</td><td>4.007683</td><td>[3.999246, 4.016121]</td><td>0.192083%</td><td>Sí</td></tr>
 <tr><td>Tráfico cursado (E)</td><td>4.000000</td><td>4.006180</td><td>[3.992668, 4.019692]</td><td>0.154493%</td><td>Sí</td></tr>
 <tr><td>Usuarios en órbita al finalizar</td><td>3.800133</td><td>3.566667</td><td>[2.563354, 4.569979]</td><td>6.143644%</td><td>Sí</td></tr>
 <tr><td>Usuarios medios en órbita</td><td>3.800133</td><td>3.842910</td><td>[3.708813, 3.977008]</td><td>1.125672%</td><td>Sí</td></tr>
 <tr><td>Probabilidad de ocupación completa</td><td>0.475456</td><td>0.477270</td><td>[0.471937, 0.482602]</td><td>0.381488%</td><td>Sí</td></tr>
-<tr><td>Fracción de renuncias</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>0.000000%</td><td>Sí</td></tr>
+<tr><td>Fracción de renuncias</td><td>0.000000</td><td>0.000000</td><td>[0.000000, 0.000000]</td><td>No aplica</td><td>Sí</td></tr>
 <tr><td>Tiempo medio en sistema (min)</td><td>3.900067</td><td>3.917159</td><td>[3.849624, 3.984694]</td><td>0.438257%</td><td>Sí</td></tr>
 <tr><td>Tiempo medio en órbita (min)</td><td>3.996303</td><td>4.024293</td><td>[3.922797, 4.125789]</td><td>0.700404%</td><td>Sí</td></tr>
 <tr><td>Tiempo de ocupación completa (min)</td><td>3803.649138</td><td>3818.159596</td><td>[3775.499724, 3860.819469]</td><td>0.381488%</td><td>Sí</td></tr>
@@ -141,7 +176,7 @@ caso.onchange=elegirCaso; origen.onchange=destino.onchange=dibujarQ; elegirCaso(
 <tr><td>Usuarios medios en órbita</td><td>9.600000</td><td>9.537088</td><td>[9.175789, 9.898387]</td><td>0.655331%</td><td>Sí</td></tr>
 </tbody></table></div>
 <h2>Efecto de los reintentos</h2><div class="tabla"><table><thead><tr><th>Caso</th><th>ν</th><th>CTMC E[n]</th><th>Simulado</th><th>IC 95%</th><th>Error relativo</th><th>¿Teórico en IC?</th></tr></thead><tbody><tr><td>Sin renuncia</td><td>0.050</td><td>30.871171</td><td>30.648909</td><td>[29.652184, 31.645634]</td><td>0.720%</td><td>Sí</td></tr><tr><td>Sin renuncia</td><td>0.125</td><td>13.829370</td><td>14.181067</td><td>[13.860105, 14.502029]</td><td>2.543%</td><td>No</td></tr><tr><td>Sin renuncia</td><td>0.250</td><td>8.131978</td><td>8.146495</td><td>[7.874278, 8.418712]</td><td>0.179%</td><td>Sí</td></tr><tr><td>Sin renuncia</td><td>0.500</td><td>5.261394</td><td>5.170438</td><td>[5.019096, 5.321781]</td><td>1.729%</td><td>Sí</td></tr><tr><td>Sin renuncia</td><td>1.000</td><td>3.800133</td><td>3.842910</td><td>[3.708813, 3.977008]</td><td>1.126%</td><td>Sí</td></tr><tr><td>Sin renuncia</td><td>2.500</td><td>2.888917</td><td>2.876323</td><td>[2.745339, 3.007308]</td><td>0.436%</td><td>Sí</td></tr><tr><td>Sin renuncia</td><td>5.000</td><td>2.566922</td><td>2.451989</td><td>[2.362115, 2.541862]</td><td>4.477%</td><td>No</td></tr><tr><td>Con renuncia</td><td>0.050</td><td>3.356489</td><td>3.373560</td><td>[3.327833, 3.419287]</td><td>0.509%</td><td>Sí</td></tr><tr><td>Con renuncia</td><td>0.125</td><td>2.816613</td><td>2.838578</td><td>[2.788144, 2.889012]</td><td>0.780%</td><td>Sí</td></tr><tr><td>Con renuncia</td><td>0.250</td><td>2.331906</td><td>2.285691</td><td>[2.244845, 2.326537]</td><td>1.982%</td><td>No</td></tr><tr><td>Con renuncia</td><td>0.500</td><td>1.882367</td><td>1.896377</td><td>[1.860633, 1.932121]</td><td>0.744%</td><td>Sí</td></tr><tr><td>Con renuncia</td><td>1.000</td><td>1.535771</td><td>1.540494</td><td>[1.512211, 1.568777]</td><td>0.308%</td><td>Sí</td></tr><tr><td>Con renuncia</td><td>2.500</td><td>1.249251</td><td>1.263840</td><td>[1.239361, 1.288319]</td><td>1.168%</td><td>Sí</td></tr><tr><td>Con renuncia</td><td>5.000</td><td>1.129480</td><td>1.142104</td><td>[1.118100, 1.166107]</td><td>1.118%</td><td>Sí</td></tr></tbody></table></div>
-<p class="nota">En los dos casos, 8 de 8 comparaciones principales tienen el valor teórico dentro de su IC95%. En el barrido de reintentos, las comparaciones fuera del IC fueron: Sin renuncia, ν=0.125, Sin renuncia, ν=5.000, Con renuncia, ν=0.250. Esto puede ocurrir por variabilidad de Monte Carlo: un IC95% deja una probabilidad del 5% de no cubrir el valor teórico en cada comparación. Se incluyen repeticiones independientes de esos puntos; un IC que excluye el valor teórico no demuestra por sí solo un error del modelo.</p>
+<p class="nota">En los dos casos, 8 de 8 comparaciones principales tienen el valor teórico dentro de su IC95%. En el barrido de reintentos, las comparaciones fuera del IC fueron: Sin renuncia, ν=0.125, Sin renuncia, ν=5.000, Con renuncia, ν=0.250. Esto puede ocurrir por variabilidad de Monte Carlo: el procedimiento de IC95% busca cubrir el valor verdadero en el 95% de repeticiones, bajo sus supuestos. Al realizar muchas comparaciones, algunas pueden quedar fuera por azar; además, varios indicadores están correlacionados. Se incluyen repeticiones independientes de esos puntos; un IC que excluye el valor teórico no demuestra por sí solo un error del modelo.</p>
 <h3>Repetición independiente de puntos fuera del intervalo</h3>
 <p>Se repiten únicamente los puntos fuera del IC con 30 semillas nuevas, sin descartar el resultado inicial. Estos intervalos no se combinan con los originales.</p>
 <div class="tabla"><table><thead><tr><th>Indicador</th><th>Teórico</th><th>Simulado</th>
@@ -150,7 +185,9 @@ caso.onchange=elegirCaso; origen.onchange=destino.onchange=dibujarQ; elegirCaso(
 <tr><td>Sin renuncia, ν=5</td><td>2.566922</td><td>2.512881</td><td>[2.396013, 2.629748]</td><td>2.105287%</td><td>Sí</td></tr>
 <tr><td>Con renuncia, ν=0.25</td><td>2.331906</td><td>2.330690</td><td>[2.295493, 2.365887]</td><td>0.052125%</td><td>Sí</td></tr>
 </tbody></table></div>
-<p>Cuando ν tiende a infinito, la órbita tiende a una cola: Erlang-C sin renuncia y Erlang-A con renuncia. Cuando ν tiende a cero, sin renuncia la órbita crece sin límite; con renuncia se estabiliza por abandono.</p>
+<h3>Interpretación de los límites de la tasa de reintento</h3>
+<p>Sea A=λ/μ y B(N,A) la probabilidad de bloqueo de Erlang-B. Al tender ν a cero, los reintentos se vuelven muy infrecuentes. Si θ&gt;0, los servidores se aproximan a Erlang-B y las llegadas a la órbita ocurren a tasa λB(N,A); el balance de la órbita da θE[n]→λB(N,A), de modo que E[n]→λB(N,A)/θ. Si θ=0, hay entradas a la órbita y su salida se hace cada vez más lenta: para λ&gt;0 y carga estable λ&lt;Nμ, E[n] crece sin límite al tomar ν→0. El caso exactamente ν=0 sin renuncia no tiene régimen estacionario de órbita en estas condiciones.</p>
+<p>Cuando ν→∞, un servidor libre es tomado casi inmediatamente por un usuario que espera en órbita: el comportamiento límite es el de una cola M/M/N. Sin renuncia se obtiene Erlang-C, siempre que λ&lt;Nμ; con renuncia exponencial individual se obtiene Erlang-A. Para el número total k, la tasa de salida límite es min(k,N)μ + max(0,k−N)θ; las probabilidades se obtienen recursivamente con πₖ=πₖ₋₁λ/tasa_salida(k) y su normalización. Se suma max(0,k−N)πₖ para calcular la media de la cola. Los límites son aproximaciones matemáticas; ninguna tasa finita de la tabla es literalmente infinita o cero.</p>
 <p>Límites: ν→0 con renuncia E[n]=3.981337; ν→∞ sin renuncia E[cola]=2.216450; ν→∞ con renuncia E[cola]=0.984115.</p>
 <h2>Figuras</h2><div class="figuras">
 <img src="ctmc_orbita.png" alt="CTMC del sistema con órbita">

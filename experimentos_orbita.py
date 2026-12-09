@@ -201,6 +201,22 @@ def evaluar_transitorio(theta, semilla):
     return comparar_resultados(ampliado, simulados, CLAVES_TRANSITORIAS), diferencia, diferencia_M
 
 
+def repetir_transitorio(theta, semilla, resultados_iniciales, corridas=300):
+    """Compara una nueva muestra independiente con la misma predicción teórica.
+
+    Las semillas de esta muestra son distintas a las de las 30 corridas iniciales.
+    Se mantienen ambos conjuntos separados porque el seguimiento se propuso al
+    observar las diferencias iniciales y no debe reemplazar esos resultados.
+    """
+    p = parametros
+    teoricos = {fila["clave"]: fila["teorico"] for fila in resultados_iniciales}
+    simulados = ejecutar_corridas(
+        p["N"], p["lambda_llegada"], p["mu"], p["nu"], theta, p["T"],
+        0, corridas, semilla,
+    )
+    return comparar_resultados(teoricos, simulados, CLAVES_TRANSITORIAS)
+
+
 def comparar_resultados(teoricos, simulados, claves=CLAVES_CTMC):
     filas = []
     for clave, etiqueta in claves:
@@ -208,9 +224,8 @@ def comparar_resultados(teoricos, simulados, claves=CLAVES_CTMC):
         estadistica = simulados[clave]
         media = estadistica["media"]
         error_abs = abs(media - teorico)
-        error_rel = 0.0 if teorico == 0 and error_abs == 0 else (
-            100 * error_abs / abs(teorico) if teorico else float("nan")
-        )
+        # El error relativo no está definido cuando el valor teórico es cero.
+        error_rel = 100 * error_abs / abs(teorico) if teorico else float("nan")
         filas.append({
             "clave": clave,
             "indicador": etiqueta,
@@ -407,7 +422,8 @@ caso.onchange=elegirCaso; origen.onchange=destino.onchange=dibujarQ; elegirCaso(
 
 
 def crear_reporte(ruta, base_sin, base_con, un_servidor, reintentos, limites,
-                  transitorio_sin, transitorio_con, repetidas):
+                  transitorio_sin, transitorio_con, repetidas,
+                  transitorio_extra_sin=None, transitorio_extra_con=None):
     filas_reintentos = [
         "<table><thead><tr><th>Caso</th><th>ν</th><th>CTMC E[n]</th><th>Simulado</th>",
         "<th>IC 95%</th><th>Error relativo</th><th>¿Teórico en IC?</th></tr></thead><tbody>",
@@ -435,14 +451,22 @@ def crear_reporte(ruta, base_sin, base_con, un_servidor, reintentos, limites,
         "tienen el valor teórico dentro de su IC95%. "
         "En el barrido de reintentos, las comparaciones fuera del IC fueron: "
         + (", ".join(fuera) if fuera else "ninguna")
-        + ". Esto puede ocurrir por variabilidad de Monte Carlo: un IC95% deja "
-        "una probabilidad del 5% de no cubrir el valor teórico en cada comparación. "
+        + ". Esto puede ocurrir por variabilidad de Monte Carlo: el procedimiento "
+        "de IC95% busca cubrir el valor verdadero en el 95% de repeticiones, "
+        "bajo sus supuestos. Al realizar muchas comparaciones, algunas pueden "
+        "quedar fuera por azar; además, varios indicadores están correlacionados. "
         "Se incluyen repeticiones independientes de esos puntos; un IC que excluye "
         "el valor teórico no demuestra por sí solo un error del modelo."
     )
     filas_extra = []
     for caso, nu, fila in repetidas:
         filas_extra.append({**fila, "indicador": f"{caso}, ν={nu:g}"})
+    seguimiento_transitorio = "<p>El seguimiento transitorio independiente no se incluyó en esta ejecución.</p>"
+    if transitorio_extra_sin is not None and transitorio_extra_con is not None:
+        seguimiento_transitorio = f"""<h3>Seguimiento independiente: 300 corridas adicionales por caso</h3>
+<p>Después de observar las diferencias de la primera muestra, se ejecutó un seguimiento con 300 semillas nuevas por caso: sin renuncia desde {parametros['semilla'] + 90000} hasta {parametros['semilla'] + 90299}, y con renuncia desde {parametros['semilla'] + 91000} hasta {parametros['semilla'] + 91299}. Se usan la misma duración y el mismo estado inicial vacío. Esta comparación exploratoria se muestra por separado: no sustituye ni invalida las {parametros['corridas']} corridas originales.</p>
+<h3>Seguimiento sin renuncia</h3><div class="tabla">{_tabla_html(transitorio_extra_sin)}</div>
+<h3>Seguimiento con renuncia</h3><div class="tabla">{_tabla_html(transitorio_extra_con)}</div>"""
     html = f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>Punto 2 - Sistema con órbita</title>
 <style>
@@ -468,7 +492,11 @@ img {{ width:100%; height:auto; border:1px solid #d6e0e8; }} @media print {{ bod
 <p>Diferencia máxima al reducir el paso: {transitorio_sin[1]:.3e}; al ampliar M: {transitorio_sin[2]:.3e}.</p>
 <h3>Con renuncia</h3><div class="tabla">{_tabla_html(transitorio_con[0])}</div>
 <p>Diferencia máxima al reducir el paso: {transitorio_con[1]:.3e}; al ampliar M: {transitorio_con[2]:.3e}.</p>
+{seguimiento_transitorio}
+<p>Las corridas son las unidades de muestreo del intervalo t. Algunos indicadores expresan la misma cantidad en otra escala y no son pruebas independientes; el resultado de un IC aislado no demuestra que el modelo sea correcto o incorrecto. Los límites del intervalo son estimaciones, no una garantía para esta muestra concreta.</p>
+<p>Cuando el valor teórico es cero, el error relativo no está definido y se presenta como «No aplica»; puede evaluarse en su lugar la diferencia absoluta.</p>
 <h2>Validación CTMC</h2>
+<p>La fracción de renuncias en el caso sin renuncia es cero por construcción; su coincidencia con el valor teórico no constituye una prueba estadística independiente. Los demás indicadores pueden estar correlacionados.</p>
 <h3>Sin renuncia</h3><div class="tabla">{_tabla_html(base_sin[3])}</div>
 <p>Truncación: M={base_sin[0]['M']}, comparado con M={base_sin[0]['M_comparado']}; P(n=M)={base_sin[0]['prob_limite']:.3e}; error de equilibrio={base_sin[0]['error_equilibrio']:.3e}; diferencia máxima de indicadores={max(base_sin[0]['diferencias_truncamiento'].values()):.3e}.</p>
 <h3>Con renuncia</h3><div class="tabla">{_tabla_html(base_con[3])}</div>
@@ -485,7 +513,9 @@ img {{ width:100%; height:auto; border:1px solid #d6e0e8; }} @media print {{ bod
 <h3>Repetición independiente de puntos fuera del intervalo</h3>
 <p>Se repiten únicamente los puntos fuera del IC con {parametros['corridas']} semillas nuevas, sin descartar el resultado inicial. Estos intervalos no se combinan con los originales.</p>
 <div class="tabla">{_tabla_html(filas_extra) if filas_extra else '<p>No hubo puntos fuera del intervalo en esta ejecución.</p>'}</div>
-<p>Cuando ν tiende a infinito, la órbita tiende a una cola: Erlang-C sin renuncia y Erlang-A con renuncia. Cuando ν tiende a cero, sin renuncia la órbita crece sin límite; con renuncia se estabiliza por abandono.</p>
+<h3>Interpretación de los límites de la tasa de reintento</h3>
+<p>Sea A=λ/μ y B(N,A) la probabilidad de bloqueo de Erlang-B. Al tender ν a cero, los reintentos se vuelven muy infrecuentes. Si θ&gt;0, los servidores se aproximan a Erlang-B y las llegadas a la órbita ocurren a tasa λB(N,A); el balance de la órbita da θE[n]→λB(N,A), de modo que E[n]→λB(N,A)/θ. Si θ=0, hay entradas a la órbita y su salida se hace cada vez más lenta: para λ&gt;0 y carga estable λ&lt;Nμ, E[n] crece sin límite al tomar ν→0. El caso exactamente ν=0 sin renuncia no tiene régimen estacionario de órbita en estas condiciones.</p>
+<p>Cuando ν→∞, un servidor libre es tomado casi inmediatamente por un usuario que espera en órbita: el comportamiento límite es el de una cola M/M/N. Sin renuncia se obtiene Erlang-C, siempre que λ&lt;Nμ; con renuncia exponencial individual se obtiene Erlang-A. Para el número total k, la tasa de salida límite es min(k,N)μ + max(0,k−N)θ; las probabilidades se obtienen recursivamente con πₖ=πₖ₋₁λ/tasa_salida(k) y su normalización. Se suma max(0,k−N)πₖ para calcular la media de la cola. Los límites son aproximaciones matemáticas; ninguna tasa finita de la tabla es literalmente infinita o cero.</p>
 <p>Límites: ν→0 con renuncia E[n]={limites['nu_cero_con_renuncia']:.6f}; ν→∞ sin renuncia E[cola]={limites['nu_infinito_sin_renuncia']:.6f}; ν→∞ con renuncia E[cola]={limites['nu_infinito_con_renuncia']:.6f}.</p>
 <h2>Figuras</h2><div class="figuras">
 <img src="ctmc_orbita.png" alt="CTMC del sistema con órbita">
@@ -500,7 +530,9 @@ img {{ width:100%; height:auto; border:1px solid #d6e0e8; }} @media print {{ bod
 def ejecutar_experimentos(carpeta_resultados=None):
     """Ejecuta el Punto 2 completo y deja un reporte y las gráficas reproducibles."""
     p = parametros
-    carpeta = Path(carpeta_resultados or Path(__file__).with_name("Resultados"))
+    carpeta = Path(carpeta_resultados) if carpeta_resultados is not None else (
+        Path(__file__).with_name("Resultados") / "Punto_2"
+    )
     carpeta.mkdir(parents=True, exist_ok=True)
     _pruebas_basicas()
 
@@ -513,6 +545,8 @@ def ejecutar_experimentos(carpeta_resultados=None):
     )
     transitorio_sin = evaluar_transitorio(0.0, p["semilla"] + 40000)
     transitorio_con = evaluar_transitorio(p["theta"], p["semilla"] + 50000)
+    transitorio_extra_sin = repetir_transitorio(0.0, p["semilla"] + 90000, transitorio_sin[0])
+    transitorio_extra_con = repetir_transitorio(p["theta"], p["semilla"] + 91000, transitorio_con[0])
     un_servidor = validar_un_servidor()
     reintentos = experimentar_reintentos(base_sin, base_con)
     repetidas = []
@@ -553,9 +587,10 @@ def ejecutar_experimentos(carpeta_resultados=None):
         carpeta / "efecto_reintentos.png"
     )
     crear_reporte(
-        carpeta / "reporte_orbita.html",
+        carpeta / "reporte_punto_2.html",
         base_sin, base_con, un_servidor, reintentos, limites,
-        transitorio_sin, transitorio_con, repetidas
+        transitorio_sin, transitorio_con, repetidas,
+        transitorio_extra_sin, transitorio_extra_con
     )
 
     with (carpeta / "resumen_validacion.csv").open("w", encoding="utf-8", newline="") as archivo:
@@ -574,6 +609,10 @@ def ejecutar_experimentos(carpeta_resultados=None):
         "con_renuncia": base_con,
         "un_servidor": un_servidor,
         "reintentos": reintentos,
+        "transitorio_inicial_sin": transitorio_sin,
+        "transitorio_inicial_con": transitorio_con,
+        "transitorio_extra_sin": transitorio_extra_sin,
+        "transitorio_extra_con": transitorio_extra_con,
         "carpeta": carpeta,
     }
 
